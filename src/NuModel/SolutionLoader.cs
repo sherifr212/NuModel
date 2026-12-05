@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Emit;
@@ -13,36 +14,24 @@ namespace NuModel;
 /// <summary>One project of the solution, and the assembly that NuModel compiled from its source code.</summary>
 public sealed class ProjectOutput
 {
-    public required string ProjectPath { get; init; }
-    public string Name => Path.GetFileNameWithoutExtension(ProjectPath);
+    public List<string> AllFrameworks { get; } = new();
+    public bool Built => TargetPath is not null && File.Exists(TargetPath);
+    /// <summary>NuGet packages referenced directly by the project (id → version).</summary>
+    public Dictionary<string, string> DirectPackages { get; } = new(StringComparer.OrdinalIgnoreCase);
     public bool InSolution { get; set; }
+    public bool IsTestProject { get; set; }
+    public string Name => Path.GetFileNameWithoutExtension(ProjectPath);
+    public string? OutputType { get; set; }
+    public required string ProjectPath { get; init; }
+    public List<string> ProjectReferences { get; } = new();
+    /// <summary>Source locations, plain comments and source-only modifiers by documentation id.</summary>
+    public Dictionary<string, SourceInfo> Source { get; } = new(StringComparer.Ordinal);
     public string? TargetFramework { get; set; }
     /// <summary>Metadata-only assembly emitted from the project's compilation (all members, private included).</summary>
     public string? TargetPath { get; set; }
-    public string? XmlDocPath { get; set; }
-    public string? OutputType { get; set; }
-    public bool IsTestProject { get; set; }
-    public List<string> ProjectReferences { get; } = new();
-    public List<string> AllFrameworks { get; } = new();
-    /// <summary>NuGet packages referenced directly by the project (id → version).</summary>
-    public Dictionary<string, string> DirectPackages { get; } = new(StringComparer.OrdinalIgnoreCase);
-    public bool Built => TargetPath is not null && File.Exists(TargetPath);
     /// <summary>Documentation ids of the types from referenced assemblies that the project's source code uses.</summary>
     public HashSet<string> UsedTypes { get; } = new(StringComparer.Ordinal);
-    /// <summary>Source locations, plain comments and source-only modifiers by documentation id.</summary>
-    public Dictionary<string, SourceInfo> Source { get; } = new(StringComparer.Ordinal);
-}
-
-public sealed class SolutionResult
-{
-    public required string SolutionPath { get; init; }
-    public List<ProjectOutput> Projects { get; } = new();
-    public List<ResolvedPackage> Packages { get; } = new();
-    /// <summary>Assemblies referenced from inside the solution's folder that are neither projects nor packages (e.g. lib/*.dll).</summary>
-    public List<string> LooseAssemblies { get; } = new();
-    public List<string> Warnings { get; } = new();
-    /// <summary>Temporary folder with the emitted assemblies; delete it once the analysis is done.</summary>
-    public string? TempDir { get; set; }
+    public string? XmlDocPath { get; set; }
 }
 
 /// <summary>
@@ -56,8 +45,8 @@ public sealed class SolutionResult
 /// </summary>
 public sealed class SolutionLoader
 {
-    private readonly Options _opt;
     private readonly Action<string> _log;
+    private readonly Options _opt;
     private readonly SolutionResult _result;
 
     private SolutionLoader(Options opt, Action<string> log, string solutionPath)
@@ -66,8 +55,6 @@ public sealed class SolutionLoader
         _log = log;
         _result = new SolutionResult { SolutionPath = solutionPath };
     }
-
-    private void Warn(string w) { _result.Warnings.Add(w); _log("  ! " + w); }
 
     public static async Task<SolutionResult> LoadAsync(string solutionPath, Options opt, Action<string> log)
     {
@@ -101,140 +88,31 @@ public sealed class SolutionLoader
             .ToList();
     }
 
-    // ------------------------------------------------------------------------------------------------ main flow
-
-    private async Task RunAsync()
+    /// <summary>Direct PackageReferences from obj/project.assets.json (or the artifacts layout), if present.</summary>
+    private static Dictionary<string, string>? DirectPackagesFromAssets(ProjectOutput proj)
     {
-        var slnPath = _result.SolutionPath;
-        var listed = ReadSolutionProjects(slnPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-        if (!_opt.NoRestore)
+        var dir = Path.GetDirectoryName(proj.ProjectPath)!;
+        var candidates = new List<string> { Path.Combine(dir, "obj", "project.assets.json") };
+        for (var d = dir; d is not null; d = Path.GetDirectoryName(d))
+            candidates.Add(Path.Combine(d, "artifacts", "obj", proj.Name, "project.assets.json"));
+        var file = candidates.FirstOrDefault(File.Exists);
+        if (file is null) return null;
+        try
         {
-            // MSBuildWorkspace evaluates projects but does not restore them; without a restore the package references are unknown.
-            _log($"Restoring {Path.GetFileName(slnPath)} (dotnet restore)...");
-            var (code, errors) = await RunDotnetAsync(new() { "restore", slnPath, "-nologo", "-v:quiet", $"-p:Configuration={_opt.Configuration}" });
-            if (code != 0) { foreach (var e in errors.Take(20)) Warn("restore: " + e); Warn("Restore did not fully succeed; some package references may be missing."); }
+            using var doc = JsonDocument.Parse(File.ReadAllText(file));
+            if (!doc.RootElement.TryGetProperty("project", out var pr) || !pr.TryGetProperty("frameworks", out var fws)) return null;
+            var list = fws.EnumerateObject().ToList();
+            var fw = list.FirstOrDefault(f => string.Equals(f.Name, proj.TargetFramework, StringComparison.OrdinalIgnoreCase)
+                || (f.Value.TryGetProperty("targetAlias", out var ta) && string.Equals(ta.GetString(), proj.TargetFramework, StringComparison.OrdinalIgnoreCase)));
+            if (fw.Value.ValueKind == JsonValueKind.Undefined) { if (list.Count != 1) return null; fw = list[0]; }
+            var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (fw.Value.TryGetProperty("dependencies", out var deps))
+                foreach (var d in deps.EnumerateObject())
+                    if (!d.Value.TryGetProperty("target", out var tt) || string.Equals(tt.GetString(), "Package", StringComparison.OrdinalIgnoreCase))
+                        result[d.Name] = d.Value.TryGetProperty("version", out var v) ? v.GetString() ?? "" : "";
+            return result;
         }
-
-        _log($"Loading {Path.GetFileName(slnPath)} with Roslyn's MSBuildWorkspace ({_opt.Configuration})...");
-        var props = new Dictionary<string, string> { ["Configuration"] = _opt.Configuration };
-        using var ws = MSBuildWorkspace.Create(props);
-        var loaded = 0;
-        var solution = await ws.OpenSolutionAsync(slnPath, progress: new Progress<ProjectLoadProgress>(p =>
-        {
-            if (p.Operation == ProjectLoadOperation.Resolve) { loaded++; if (!_opt.Quiet && loaded % 10 == 0) _log($"  {loaded} project(s) loaded..."); }
-        }));
-        foreach (var d in ws.Diagnostics.Where(d => d.Kind == WorkspaceDiagnosticKind.Failure).Select(d => d.Message).Distinct().Take(30))
-            Warn("workspace: " + d);
-
-        // Documentation comments are parsed only when a project generates docs; turn parsing on for every project so that
-        // the emitted XML documentation is complete. This changes nothing else in the compilation.
-        foreach (var pid in solution.ProjectIds.ToList())
-        {
-            var po = solution.GetProject(pid)!.ParseOptions;
-            if (po is not null && po.DocumentationMode < DocumentationMode.Parse)
-                solution = solution.WithProjectParseOptions(pid, po.WithDocumentationMode(DocumentationMode.Parse));
-        }
-
-        // A multi-targeted project appears once per framework ("Name(net8.0)"); analyze one of them.
-        var byFile = solution.Projects.Where(p => p.FilePath is not null)
-            .GroupBy(p => Path.GetFullPath(p.FilePath!), StringComparer.OrdinalIgnoreCase).ToList();
-        foreach (var file in listed.Where(f => File.Exists(f) && byFile.All(g => !g.Key.Equals(f, StringComparison.OrdinalIgnoreCase))))
-            Warn($"{Path.GetFileName(file)} could not be loaded (unsupported project type, e.g. F#/C++, or evaluation failed).");
-
-        var work = Path.Combine(Path.GetTempPath(), "numodel-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(work);
-        _result.TempDir = work;
-
-        var chosen = new Dictionary<ProjectId, ProjectOutput>();
-        foreach (var g in byFile)
-        {
-            var variants = g.Select(p => (project: p, tf: FrameworkOf(p))).ToList();
-            var pick = PickFramework(variants);
-            var po = new ProjectOutput
-            {
-                ProjectPath = g.Key,
-                InSolution = listed.Contains(g.Key),
-                TargetFramework = pick.tf,
-            };
-            po.AllFrameworks.AddRange(variants.Select(v => v.tf).OfType<string>().Distinct().OrderBy(x => x));
-            if (variants.Count > 1) _log($"  - {po.Name}: {string.Join(", ", po.AllFrameworks)} → analyzing {po.TargetFramework}");
-            chosen[pick.project.Id] = po;
-        }
-
-        _log($"Compiling {chosen.Count} project(s) from source...");
-        var packageRefs = new List<(ProjectOutput proj, string tf, string dll)>();
-        var solutionDir = Path.GetDirectoryName(slnPath)!;
-        foreach (var (pid, po) in chosen.OrderBy(kv => kv.Value.Name, StringComparer.OrdinalIgnoreCase))
-        {
-            var project = solution.GetProject(pid)!;
-            foreach (var r in project.ProjectReferences)
-                if (solution.GetProject(r.ProjectId)?.FilePath is { } rf && !po.ProjectReferences.Contains(Path.GetFullPath(rf), StringComparer.OrdinalIgnoreCase))
-                    po.ProjectReferences.Add(Path.GetFullPath(rf));
-
-            Compilation? comp;
-            try { comp = await project.GetCompilationAsync(); }
-            catch (Exception ex) { Warn($"{po.Name}: cannot compile: {ex.Message}"); continue; }
-            if (comp is null) { Warn($"{po.Name}: no compilation (unsupported language)"); continue; }
-
-            try { SourceCollector.Collect(comp, solutionDir, po.Source); }
-            catch (Exception ex) { Warn($"{po.Name}: cannot read source locations/comments: {ex.Message}"); }
-
-            if (!_opt.AllPackageTypes)
-            {
-                try { po.UsedTypes.UnionWith(UsageCollector.Collect(comp)); }
-                catch (Exception ex) { Warn($"{po.Name}: cannot collect the types it uses: {ex.Message}"); }
-            }
-
-            po.OutputType = comp.Options.OutputKind switch
-            {
-                OutputKind.ConsoleApplication => "Exe", OutputKind.WindowsApplication or OutputKind.WindowsRuntimeApplication => "WinExe", _ => "Library",
-            };
-
-            foreach (var mr in comp.References.OfType<PortableExecutableReference>())
-            {
-                if (mr.FilePath is null) continue;
-                var name = Path.GetFileNameWithoutExtension(mr.FilePath);
-                if (name.StartsWith("xunit", StringComparison.OrdinalIgnoreCase) || name.StartsWith("nunit", StringComparison.OrdinalIgnoreCase)
-                    || name.StartsWith("Microsoft.VisualStudio.TestPlatform.TestFramework", StringComparison.OrdinalIgnoreCase) || name.StartsWith("TUnit", StringComparison.OrdinalIgnoreCase))
-                    po.IsTestProject = true;
-                packageRefs.Add((po, po.TargetFramework ?? "", mr.FilePath));
-            }
-
-            // Metadata-only emit: every type and member signature (private included) without compiling method bodies,
-            // so errors inside bodies (e.g. code the IDE could not fully generate) do not prevent the analysis.
-            var dir = Path.Combine(work, Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(dir);
-            var dll = Path.Combine(dir, (comp.AssemblyName ?? po.Name) + ".dll");
-            var xml = Path.ChangeExtension(dll, ".xml");
-            EmitResult emit;
-            await using (var pe = File.Create(dll))
-            await using (var doc = File.Create(xml))
-                emit = comp.Emit(pe, xmlDocumentationStream: doc, options: new EmitOptions(metadataOnly: true, includePrivateMembers: true));
-            if (emit.Success)
-            {
-                po.TargetPath = dll;
-                po.XmlDocPath = xml;
-                _log($"  - {po.Name} ({po.TargetFramework})");
-            }
-            else
-            {
-                var errs = emit.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
-                foreach (var e in errs.Take(5)) Warn($"{po.Name}: {e}");
-                // fall back to the project's own build output, if it was built before
-                if (project.OutputFilePath is { } built && File.Exists(built))
-                {
-                    po.TargetPath = built;
-                    var bxml = Path.ChangeExtension(built, ".xml");
-                    po.XmlDocPath = File.Exists(bxml) ? bxml : null;
-                    Warn($"{po.Name}: {errs.Count} compile error(s); analyzing its existing build output {built} instead.");
-                }
-                else Warn($"{po.Name}: {errs.Count} compile error(s) and no build output; not analyzed.");
-            }
-            _result.Projects.Add(po);
-        }
-
-        ReadPackages(packageRefs, solutionDir);
+        catch { return null; }
     }
 
     private static string? FrameworkOf(Project p)
@@ -257,6 +135,33 @@ public sealed class SolutionLoader
         return null;
     }
 
+    /// <summary>Targeting packs (Microsoft.NETCore.App.Ref, Microsoft.AspNetCore.App.Ref, ...) are the platform itself.</summary>
+    private static bool IsFrameworkPack(string folder, string id)
+    {
+        if (id.EndsWith(".Ref", StringComparison.OrdinalIgnoreCase)) return true;
+        var parts = folder.Split(Path.DirectorySeparatorChar);
+        return parts.Contains("packs", StringComparer.OrdinalIgnoreCase) && parts.Contains("dotnet", StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static bool IsUnder(string path, string dir) =>
+        Path.GetFullPath(path).StartsWith(Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The nearest ancestor folder that contains a .nuspec (an extracted NuGet package), or null.</summary>
+    private static string? PackageFolderOf(string dir, Dictionary<string, string?> cache)
+    {
+        var chain = new List<string>();
+        string? found = null;
+        for (var d = dir; d is not null; d = Path.GetDirectoryName(d))
+        {
+            if (cache.TryGetValue(d, out var c)) { found = c; break; }
+            chain.Add(d);
+            // an extracted package: global-packages layout has the .nuspec, packages.config layout (packages/Id.Version) the .nupkg
+            if (Directory.EnumerateFiles(d, "*.nuspec").Any() || Directory.EnumerateFiles(d, "*.nupkg").Any()) { found = d; break; }
+        }
+        foreach (var d in chain) cache[d] = found;
+        return found;
+    }
+
     private (Project project, string? tf) PickFramework(List<(Project project, string? tf)> variants)
     {
         if (variants.Count == 1) return variants[0];
@@ -266,19 +171,6 @@ public sealed class SolutionLoader
         static int Rank(Tfm t) => t.Family switch { "net" => 4, "netcoreapp" => 3, "netstandard" => 2, "netfx" => 1, _ => 0 };
         return variants.OrderByDescending(v => Rank(Tfm.Parse(v.tf))).ThenByDescending(v => Tfm.Parse(v.tf).Version)
                        .ThenBy(v => Tfm.Parse(v.tf).Platform.Length).First();
-    }
-
-    // ------------------------------------------------------------------------------------------------ NuGet packages
-
-    private sealed class PackageHit
-    {
-        public required string Id;
-        public required string Version;
-        public required string Folder;
-        public string? Tfm;
-        public readonly SortedSet<string> Dlls = new(StringComparer.OrdinalIgnoreCase);
-        public readonly HashSet<string> Projects = new(StringComparer.OrdinalIgnoreCase);
-        public readonly HashSet<string> ProjectTfms = new(StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -397,8 +289,12 @@ public sealed class SolutionLoader
             if ((_opt.NoDependencies && dpt > 0) || (_opt.MaxDepth >= 0 && dpt > _opt.MaxDepth)) continue;
             var pkg = new ResolvedPackage
             {
-                Id = h.Id, Version = h.Version, Depth = dpt, Root = direct.Contains(h.Id),
-                Source = "restore:" + h.Folder, ChosenFramework = h.Tfm,
+                Id = h.Id,
+                Version = h.Version,
+                Depth = dpt,
+                Root = direct.Contains(h.Id),
+                Source = "restore:" + h.Folder,
+                ChosenFramework = h.Tfm,
             };
             var md = PackageResolver.ReadNuspecMetadata(h.Folder);
             if (md is not null) PackageResolver.ApplyMetadata(pkg, md);
@@ -411,58 +307,142 @@ public sealed class SolutionLoader
         }
     }
 
-    private static bool IsUnder(string path, string dir) =>
-        Path.GetFullPath(path).StartsWith(Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    // ------------------------------------------------------------------------------------------------ main flow
 
-    /// <summary>The nearest ancestor folder that contains a .nuspec (an extracted NuGet package), or null.</summary>
-    private static string? PackageFolderOf(string dir, Dictionary<string, string?> cache)
+    private async Task RunAsync()
     {
-        var chain = new List<string>();
-        string? found = null;
-        for (var d = dir; d is not null; d = Path.GetDirectoryName(d))
+        var slnPath = _result.SolutionPath;
+        var listed = ReadSolutionProjects(slnPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        if (!_opt.NoRestore)
         {
-            if (cache.TryGetValue(d, out var c)) { found = c; break; }
-            chain.Add(d);
-            // an extracted package: global-packages layout has the .nuspec, packages.config layout (packages/Id.Version) the .nupkg
-            if (Directory.EnumerateFiles(d, "*.nuspec").Any() || Directory.EnumerateFiles(d, "*.nupkg").Any()) { found = d; break; }
+            // MSBuildWorkspace evaluates projects but does not restore them; without a restore the package references are unknown.
+            _log($"Restoring {Path.GetFileName(slnPath)} (dotnet restore)...");
+            var (code, errors) = await RunDotnetAsync(new() { "restore", slnPath, "-nologo", "-v:quiet", $"-p:Configuration={_opt.Configuration}" });
+            if (code != 0) { foreach (var e in errors.Take(20)) Warn("restore: " + e); Warn("Restore did not fully succeed; some package references may be missing."); }
         }
-        foreach (var d in chain) cache[d] = found;
-        return found;
-    }
 
-    /// <summary>Targeting packs (Microsoft.NETCore.App.Ref, Microsoft.AspNetCore.App.Ref, ...) are the platform itself.</summary>
-    private static bool IsFrameworkPack(string folder, string id)
-    {
-        if (id.EndsWith(".Ref", StringComparison.OrdinalIgnoreCase)) return true;
-        var parts = folder.Split(Path.DirectorySeparatorChar);
-        return parts.Contains("packs", StringComparer.OrdinalIgnoreCase) && parts.Contains("dotnet", StringComparer.OrdinalIgnoreCase);
-    }
-
-    /// <summary>Direct PackageReferences from obj/project.assets.json (or the artifacts layout), if present.</summary>
-    private static Dictionary<string, string>? DirectPackagesFromAssets(ProjectOutput proj)
-    {
-        var dir = Path.GetDirectoryName(proj.ProjectPath)!;
-        var candidates = new List<string> { Path.Combine(dir, "obj", "project.assets.json") };
-        for (var d = dir; d is not null; d = Path.GetDirectoryName(d))
-            candidates.Add(Path.Combine(d, "artifacts", "obj", proj.Name, "project.assets.json"));
-        var file = candidates.FirstOrDefault(File.Exists);
-        if (file is null) return null;
-        try
+        _log($"Loading {Path.GetFileName(slnPath)} with Roslyn's MSBuildWorkspace ({_opt.Configuration})...");
+        var props = new Dictionary<string, string> { ["Configuration"] = _opt.Configuration };
+        using var ws = MSBuildWorkspace.Create(props);
+        var loaded = 0;
+        var solution = await ws.OpenSolutionAsync(slnPath, progress: new Progress<ProjectLoadProgress>(p =>
         {
-            using var doc = JsonDocument.Parse(File.ReadAllText(file));
-            if (!doc.RootElement.TryGetProperty("project", out var pr) || !pr.TryGetProperty("frameworks", out var fws)) return null;
-            var list = fws.EnumerateObject().ToList();
-            var fw = list.FirstOrDefault(f => string.Equals(f.Name, proj.TargetFramework, StringComparison.OrdinalIgnoreCase)
-                || (f.Value.TryGetProperty("targetAlias", out var ta) && string.Equals(ta.GetString(), proj.TargetFramework, StringComparison.OrdinalIgnoreCase)));
-            if (fw.Value.ValueKind == JsonValueKind.Undefined) { if (list.Count != 1) return null; fw = list[0]; }
-            var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            if (fw.Value.TryGetProperty("dependencies", out var deps))
-                foreach (var d in deps.EnumerateObject())
-                    if (!d.Value.TryGetProperty("target", out var tt) || string.Equals(tt.GetString(), "Package", StringComparison.OrdinalIgnoreCase))
-                        result[d.Name] = d.Value.TryGetProperty("version", out var v) ? v.GetString() ?? "" : "";
-            return result;
+            if (p.Operation == ProjectLoadOperation.Resolve) { loaded++; if (!_opt.Quiet && loaded % 10 == 0) _log($"  {loaded} project(s) loaded..."); }
+        }));
+        foreach (var d in ws.Diagnostics.Where(d => d.Kind == WorkspaceDiagnosticKind.Failure).Select(d => d.Message).Distinct().Take(30))
+            Warn("workspace: " + d);
+
+        // Documentation comments are parsed only when a project generates docs; turn parsing on for every project so that
+        // the emitted XML documentation is complete. This changes nothing else in the compilation.
+        foreach (var pid in solution.ProjectIds.ToList())
+        {
+            var po = solution.GetProject(pid)!.ParseOptions;
+            if (po is not null && po.DocumentationMode < DocumentationMode.Parse)
+                solution = solution.WithProjectParseOptions(pid, po.WithDocumentationMode(DocumentationMode.Parse));
         }
-        catch { return null; }
+
+        // A multi-targeted project appears once per framework ("Name(net8.0)"); analyze one of them.
+        var byFile = solution.Projects.Where(p => p.FilePath is not null)
+            .GroupBy(p => Path.GetFullPath(p.FilePath!), StringComparer.OrdinalIgnoreCase).ToList();
+        foreach (var file in listed.Where(f => File.Exists(f) && byFile.All(g => !g.Key.Equals(f, StringComparison.OrdinalIgnoreCase))))
+            Warn($"{Path.GetFileName(file)} could not be loaded (unsupported project type, e.g. F#/C++, or evaluation failed).");
+
+        var work = Path.Combine(Path.GetTempPath(), "numodel-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(work);
+        _result.TempDir = work;
+
+        var chosen = new Dictionary<ProjectId, ProjectOutput>();
+        foreach (var g in byFile)
+        {
+            var variants = g.Select(p => (project: p, tf: FrameworkOf(p))).ToList();
+            var pick = PickFramework(variants);
+            var po = new ProjectOutput
+            {
+                ProjectPath = g.Key,
+                InSolution = listed.Contains(g.Key),
+                TargetFramework = pick.tf,
+            };
+            po.AllFrameworks.AddRange(variants.Select(v => v.tf).OfType<string>().Distinct().OrderBy(x => x));
+            if (variants.Count > 1) _log($"  - {po.Name}: {string.Join(", ", po.AllFrameworks)} → analyzing {po.TargetFramework}");
+            chosen[pick.project.Id] = po;
+        }
+
+        _log($"Compiling {chosen.Count} project(s) from source...");
+        var packageRefs = new List<(ProjectOutput proj, string tf, string dll)>();
+        var solutionDir = Path.GetDirectoryName(slnPath)!;
+        foreach (var (pid, po) in chosen.OrderBy(kv => kv.Value.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            var project = solution.GetProject(pid)!;
+            foreach (var r in project.ProjectReferences)
+                if (solution.GetProject(r.ProjectId)?.FilePath is { } rf && !po.ProjectReferences.Contains(Path.GetFullPath(rf), StringComparer.OrdinalIgnoreCase))
+                    po.ProjectReferences.Add(Path.GetFullPath(rf));
+
+            Compilation? comp;
+            try { comp = await project.GetCompilationAsync(); }
+            catch (Exception ex) { Warn($"{po.Name}: cannot compile: {ex.Message}"); continue; }
+            if (comp is null) { Warn($"{po.Name}: no compilation (unsupported language)"); continue; }
+
+            try { SourceCollector.Collect(comp, solutionDir, po.Source); }
+            catch (Exception ex) { Warn($"{po.Name}: cannot read source locations/comments: {ex.Message}"); }
+
+            if (!_opt.AllPackageTypes)
+            {
+                try { po.UsedTypes.UnionWith(UsageCollector.Collect(comp)); }
+                catch (Exception ex) { Warn($"{po.Name}: cannot collect the types it uses: {ex.Message}"); }
+            }
+
+            po.OutputType = comp.Options.OutputKind switch
+            {
+                OutputKind.ConsoleApplication => "Exe",
+                OutputKind.WindowsApplication or OutputKind.WindowsRuntimeApplication => "WinExe",
+                _ => "Library",
+            };
+
+            foreach (var mr in comp.References.OfType<PortableExecutableReference>())
+            {
+                if (mr.FilePath is null) continue;
+                var name = Path.GetFileNameWithoutExtension(mr.FilePath);
+                if (name.StartsWith("xunit", StringComparison.OrdinalIgnoreCase) || name.StartsWith("nunit", StringComparison.OrdinalIgnoreCase)
+                    || name.StartsWith("Microsoft.VisualStudio.TestPlatform.TestFramework", StringComparison.OrdinalIgnoreCase) || name.StartsWith("TUnit", StringComparison.OrdinalIgnoreCase))
+                    po.IsTestProject = true;
+                packageRefs.Add((po, po.TargetFramework ?? "", mr.FilePath));
+            }
+
+            // Metadata-only emit: every type and member signature (private included) without compiling method bodies,
+            // so errors inside bodies (e.g. code the IDE could not fully generate) do not prevent the analysis.
+            var dir = Path.Combine(work, Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            var dll = Path.Combine(dir, (comp.AssemblyName ?? po.Name) + ".dll");
+            var xml = Path.ChangeExtension(dll, ".xml");
+            EmitResult emit;
+            await using (var pe = File.Create(dll))
+            await using (var doc = File.Create(xml))
+                emit = comp.Emit(pe, xmlDocumentationStream: doc, options: new EmitOptions(metadataOnly: true, includePrivateMembers: true));
+            if (emit.Success)
+            {
+                po.TargetPath = dll;
+                po.XmlDocPath = xml;
+                _log($"  - {po.Name} ({po.TargetFramework})");
+            }
+            else
+            {
+                var errs = emit.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+                foreach (var e in errs.Take(5)) Warn($"{po.Name}: {e}");
+                // fall back to the project's own build output, if it was built before
+                if (project.OutputFilePath is { } built && File.Exists(built))
+                {
+                    po.TargetPath = built;
+                    var bxml = Path.ChangeExtension(built, ".xml");
+                    po.XmlDocPath = File.Exists(bxml) ? bxml : null;
+                    Warn($"{po.Name}: {errs.Count} compile error(s); analyzing its existing build output {built} instead.");
+                }
+                else Warn($"{po.Name}: {errs.Count} compile error(s) and no build output; not analyzed.");
+            }
+            _result.Projects.Add(po);
+        }
+
+        ReadPackages(packageRefs, solutionDir);
     }
 
     // ------------------------------------------------------------------------------------------------ dotnet restore
@@ -471,7 +451,10 @@ public sealed class SolutionLoader
     {
         var psi = new ProcessStartInfo("dotnet")
         {
-            RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
             WorkingDirectory = Path.GetDirectoryName(_result.SolutionPath)!,
         };
         foreach (var a in args) psi.ArgumentList.Add(a);
@@ -493,4 +476,31 @@ public sealed class SolutionLoader
         await proc.WaitForExitAsync();
         return (proc.ExitCode, errors);
     }
+
+    private void Warn(string w) { _result.Warnings.Add(w); _log("  ! " + w); }
+
+    // ------------------------------------------------------------------------------------------------ NuGet packages
+
+    private sealed class PackageHit
+    {
+        public readonly SortedSet<string> Dlls = new(StringComparer.OrdinalIgnoreCase);
+        public readonly HashSet<string> ProjectTfms = new(StringComparer.OrdinalIgnoreCase);
+        public readonly HashSet<string> Projects = new(StringComparer.OrdinalIgnoreCase);
+        public required string Folder;
+        public required string Id;
+        public string? Tfm;
+        public required string Version;
+    }
+}
+
+public sealed class SolutionResult
+{
+    /// <summary>Assemblies referenced from inside the solution's folder that are neither projects nor packages (e.g. lib/*.dll).</summary>
+    public List<string> LooseAssemblies { get; } = new();
+    public List<ResolvedPackage> Packages { get; } = new();
+    public List<ProjectOutput> Projects { get; } = new();
+    public required string SolutionPath { get; init; }
+    /// <summary>Temporary folder with the emitted assemblies; delete it once the analysis is done.</summary>
+    public string? TempDir { get; set; }
+    public List<string> Warnings { get; } = new();
 }

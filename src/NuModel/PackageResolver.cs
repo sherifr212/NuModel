@@ -5,150 +5,12 @@ using System.Xml.Linq;
 
 namespace NuModel;
 
-public sealed record PackageDependency(string Id, string Range)
-{
-    public string? Resolved { get; set; }
-    public bool Excluded { get; set; }
-}
-
-public sealed record AssemblyFile(string DllPath, string? XmlPath, string Folder);
-
-public sealed class ResolvedPackage
-{
-    public required string Id { get; init; }
-    public required string Version { get; init; }
-    public bool Root { get; set; }
-    public int Depth { get; set; }
-    public string? Description { get; set; }
-    public string? Authors { get; set; }
-    public string? ProjectUrl { get; set; }
-    public string? RepositoryUrl { get; set; }
-    public string? License { get; set; }
-    public string? Tags { get; set; }
-    public string? Source { get; set; }
-    public string? ChosenFramework { get; set; }
-    public bool FrameworkExact { get; set; } = true;
-    public List<PackageDependency> Dependencies { get; } = new();
-    public List<AssemblyFile> Assemblies { get; } = new();
-    public HashSet<string> DependedOnBy { get; } = new(StringComparer.OrdinalIgnoreCase);
-}
-
 interface IPackageSource
 {
     string Name { get; }
-    Task<IReadOnlyList<NuVersion>> GetVersionsAsync(string id);
     /// <summary>Returns a folder with the extracted package content (.nuspec, lib/, ref/), or null.</summary>
     Task<string?> GetPackageFolderAsync(string id, NuVersion version);
-}
-
-/// <summary>The local NuGet global-packages folder (~/.nuget/packages), already extracted.</summary>
-sealed class GlobalPackagesSource(string root) : IPackageSource
-{
-    public string Name => "global-packages:" + root;
-
-    public Task<IReadOnlyList<NuVersion>> GetVersionsAsync(string id)
-    {
-        var dir = Path.Combine(root, id.ToLowerInvariant());
-        IReadOnlyList<NuVersion> list = !Directory.Exists(dir) ? Array.Empty<NuVersion>() :
-            Directory.GetDirectories(dir)
-                .Where(d => Directory.EnumerateFiles(d, "*.nuspec").Any())
-                .Select(d => NuVersion.TryParse(Path.GetFileName(d), out var v) ? v : null)
-                .Where(v => v is not null).Cast<NuVersion>().ToList();
-        return Task.FromResult(list);
-    }
-
-    public Task<string?> GetPackageFolderAsync(string id, NuVersion version)
-    {
-        var dir = Path.Combine(root, id.ToLowerInvariant(), version.Normalized.ToLowerInvariant());
-        return Task.FromResult(Directory.Exists(dir) && Directory.EnumerateFiles(dir, "*.nuspec").Any() ? dir : null);
-    }
-}
-
-/// <summary>A local folder feed containing .nupkg files (flat or nested).</summary>
-sealed class LocalFeedSource(string folder, PackageCache cache) : IPackageSource
-{
-    private Dictionary<string, List<(NuVersion v, string path)>>? _index;
-    public string Name => "folder:" + folder;
-
-    private Dictionary<string, List<(NuVersion, string)>> Index()
-    {
-        if (_index is not null) return _index;
-        _index = new(StringComparer.OrdinalIgnoreCase);
-        foreach (var file in Directory.EnumerateFiles(folder, "*.nupkg", SearchOption.AllDirectories))
-        {
-            if (file.EndsWith(".symbols.nupkg", StringComparison.OrdinalIgnoreCase)) continue;
-            try
-            {
-                var (id, ver) = NupkgReader.ReadIdentity(file);
-                if (!NuVersion.TryParse(ver, out var v)) continue;
-                if (!_index.TryGetValue(id, out var l)) _index[id] = l = new();
-                l.Add((v, file));
-            }
-            catch { /* ignore unreadable package */ }
-        }
-        return _index;
-    }
-
-    public Task<IReadOnlyList<NuVersion>> GetVersionsAsync(string id) =>
-        Task.FromResult<IReadOnlyList<NuVersion>>(Index().TryGetValue(id, out var l) ? l.Select(x => x.Item1).ToList() : Array.Empty<NuVersion>());
-
-    public Task<string?> GetPackageFolderAsync(string id, NuVersion version)
-    {
-        if (!Index().TryGetValue(id, out var l)) return Task.FromResult<string?>(null);
-        var hit = l.FirstOrDefault(x => x.Item1.Equals(version));
-        return Task.FromResult(hit.Item2 is null ? null : cache.Extract(hit.Item2, id, version.Normalized));
-    }
-}
-
-/// <summary>A NuGet v3 HTTP feed (nuget.org by default) using the flat-container (PackageBaseAddress) API.</summary>
-sealed class HttpV3Source(string indexUrl, HttpClient http, PackageCache cache) : IPackageSource
-{
-    private string? _base;
-    private readonly Dictionary<string, IReadOnlyList<NuVersion>> _versions = new(StringComparer.OrdinalIgnoreCase);
-    public string Name => indexUrl;
-
-    private async Task<string> BaseAsync()
-    {
-        if (_base is not null) return _base;
-        using var doc = JsonDocument.Parse(await http.GetStringAsync(indexUrl));
-        foreach (var r in doc.RootElement.GetProperty("resources").EnumerateArray())
-        {
-            var type = r.GetProperty("@type").GetString() ?? "";
-            if (type.StartsWith("PackageBaseAddress/3.0.0"))
-            {
-                _base = r.GetProperty("@id").GetString()!.TrimEnd('/') + "/";
-                return _base;
-            }
-        }
-        throw new InvalidOperationException($"Feed {indexUrl} has no PackageBaseAddress resource.");
-    }
-
-    public async Task<IReadOnlyList<NuVersion>> GetVersionsAsync(string id)
-    {
-        if (_versions.TryGetValue(id, out var cached)) return cached;
-        var b = await BaseAsync();
-        using var resp = await http.GetAsync($"{b}{id.ToLowerInvariant()}/index.json");
-        if (!resp.IsSuccessStatusCode) return _versions[id] = Array.Empty<NuVersion>();
-        var json = await resp.Content.ReadFromJsonAsync<JsonElement>();
-        var list = json.GetProperty("versions").EnumerateArray()
-            .Select(e => NuVersion.TryParse(e.GetString(), out var v) ? v : null)
-            .Where(v => v is not null).Cast<NuVersion>().ToList();
-        return _versions[id] = list;
-    }
-
-    public async Task<string?> GetPackageFolderAsync(string id, NuVersion version)
-    {
-        var existing = cache.TryGetExtracted(id, version.Normalized);
-        if (existing is not null) return existing;
-        var b = await BaseAsync();
-        var lid = id.ToLowerInvariant();
-        var lver = version.Normalized.ToLowerInvariant();
-        using var resp = await http.GetAsync($"{b}{lid}/{lver}/{lid}.{lver}.nupkg");
-        if (!resp.IsSuccessStatusCode) return null;
-        var file = cache.DownloadPath(id, version.Normalized);
-        await using (var fs = File.Create(file)) await resp.Content.CopyToAsync(fs);
-        return cache.Extract(file, id, version.Normalized);
-    }
+    Task<IReadOnlyList<NuVersion>> GetVersionsAsync(string id);
 }
 
 public sealed class PackageCache(string root)
@@ -160,12 +22,6 @@ public sealed class PackageCache(string root)
         var dir = Path.Combine(Root, "downloads");
         Directory.CreateDirectory(dir);
         return Path.Combine(dir, $"{id.ToLowerInvariant()}.{ver.ToLowerInvariant()}.nupkg");
-    }
-
-    public string? TryGetExtracted(string id, string ver)
-    {
-        var dir = Path.Combine(Root, "extracted", id.ToLowerInvariant(), ver.ToLowerInvariant());
-        return File.Exists(Path.Combine(dir, ".complete")) ? dir : null;
     }
 
     public string Extract(string nupkg, string id, string ver)
@@ -180,34 +36,22 @@ public sealed class PackageCache(string root)
         File.WriteAllText(Path.Combine(dir, ".complete"), nupkg);
         return dir;
     }
-}
 
-static class NupkgReader
-{
-    public static (string id, string version) ReadIdentity(string nupkg)
+    public string? TryGetExtracted(string id, string ver)
     {
-        using var zip = ZipFile.OpenRead(nupkg);
-        var entry = zip.Entries.First(e => !e.FullName.Contains('/') && e.FullName.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase));
-        using var s = entry.Open();
-        var doc = XDocument.Load(s);
-        var md = doc.Root!.Elements().First(e => e.Name.LocalName == "metadata");
-        return (Val(md, "id")!, Val(md, "version")!);
+        var dir = Path.Combine(Root, "extracted", id.ToLowerInvariant(), ver.ToLowerInvariant());
+        return File.Exists(Path.Combine(dir, ".complete")) ? dir : null;
     }
-
-    public static string? Val(XElement parent, string name) =>
-        parent.Elements().FirstOrDefault(e => e.Name.LocalName == name)?.Value.Trim();
 }
 
 public sealed class PackageResolver
 {
-    private readonly List<IPackageSource> _sources = new();
-    private readonly Tfm _target;
-    private readonly Options _opt;
     private readonly PackageCache _cache;
     private readonly Action<string> _log;
+    private readonly Options _opt;
+    private readonly List<IPackageSource> _sources = new();
+    private readonly Tfm _target;
     private readonly Dictionary<string, IReadOnlyList<NuVersion>> _versionCache = new(StringComparer.OrdinalIgnoreCase);
-
-    public List<string> Warnings { get; } = new();
 
     public PackageResolver(Options opt, Action<string> log)
     {
@@ -232,9 +76,31 @@ public sealed class PackageResolver
         }
     }
 
-    private void Warn(string w) { Warnings.Add(w); _log("  ! " + w); }
+    public List<string> Warnings { get; } = new();
 
-    public bool IsExcluded(string id) => IsExcluded(id, _opt.Excludes);
+    /// <summary>Copies descriptive nuspec metadata (not dependencies) onto the package.</summary>
+    public static void ApplyMetadata(ResolvedPackage pkg, XElement md)
+    {
+        pkg.Description = NupkgReader.Val(md, "description");
+        pkg.Authors = NupkgReader.Val(md, "authors");
+        pkg.ProjectUrl = NupkgReader.Val(md, "projectUrl");
+        pkg.Tags = NupkgReader.Val(md, "tags");
+        pkg.License = NupkgReader.Val(md, "license");
+        pkg.RepositoryUrl = md.Elements().FirstOrDefault(e => e.Name.LocalName == "repository")?.Attribute("url")?.Value;
+    }
+
+    /// <summary>Finds the XML documentation for <paramref name="dll"/>: next to it first, then anywhere in the package (lib/ vs ref/).</summary>
+    public static string? FindXmlDoc(string dll, string packageFolder)
+    {
+        var dir = Path.GetDirectoryName(dll)!;
+        var xmlName = Path.GetFileNameWithoutExtension(dll) + ".xml";
+        var xml = Path.Combine(dir, xmlName);
+        if (File.Exists(xml)) return xml;
+        return Directory.EnumerateFiles(packageFolder, "*.xml", SearchOption.AllDirectories)
+            .Where(x => Path.GetFileName(x).Equals(xmlName, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(x => Path.GetFileName(Path.GetDirectoryName(x)) == Path.GetFileName(dir))
+            .FirstOrDefault();
+    }
 
     /// <summary>True when <paramref name="id"/> matches one of the exclude patterns (exact id, or prefix with a trailing *).</summary>
     public static bool IsExcluded(string id, IEnumerable<string> excludes)
@@ -249,31 +115,16 @@ public sealed class PackageResolver
         return false;
     }
 
-    private async Task<IReadOnlyList<NuVersion>> VersionsAsync(string id)
+    /// <summary>The &lt;metadata&gt; element of the package's .nuspec, or null.</summary>
+    public static XElement? ReadNuspecMetadata(string folder)
     {
-        if (_versionCache.TryGetValue(id, out var c)) return c;
-        var all = new HashSet<NuVersion>();
-        foreach (var s in _sources)
-        {
-            try { foreach (var v in await s.GetVersionsAsync(id)) all.Add(v); }
-            catch (Exception ex) { Warn($"{s.Name}: cannot list versions of {id}: {ex.Message}"); }
-        }
-        return _versionCache[id] = all.ToList();
+        var nuspec = Directory.EnumerateFiles(folder, "*.nuspec").FirstOrDefault();
+        if (nuspec is null) return null;
+        try { return XDocument.Load(nuspec).Root!.Elements().FirstOrDefault(e => e.Name.LocalName == "metadata"); }
+        catch { return null; }
     }
 
-    private async Task<(string folder, string source)?> FetchAsync(string id, NuVersion v)
-    {
-        foreach (var s in _sources)
-        {
-            try
-            {
-                var f = await s.GetPackageFolderAsync(id, v);
-                if (f is not null) return (f, s.Name);
-            }
-            catch (Exception ex) { Warn($"{s.Name}: cannot fetch {id} {v}: {ex.Message}"); }
-        }
-        return null;
-    }
+    public bool IsExcluded(string id) => IsExcluded(id, _opt.Excludes);
 
     /// <summary>Resolves the root package requests and (optionally) their transitive dependency graph.</summary>
     public async Task<List<ResolvedPackage>> ResolveAsync(IEnumerable<(string id, string? version)> roots, IEnumerable<string> nupkgFiles, bool followDependencies = true)
@@ -361,79 +212,6 @@ public sealed class PackageResolver
         return chosen.Values.OrderBy(p => p.Depth).ThenBy(p => p.Id, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    private ResolvedPackage LoadPackage(string folder, string requestedId, string version)
-    {
-        var md = ReadNuspecMetadata(folder);
-        var pkg = new ResolvedPackage
-        {
-            Id = (md is null ? null : NupkgReader.Val(md, "id")) ?? requestedId,
-            Version = version,
-        };
-        if (md is not null)
-        {
-            ApplyMetadata(pkg, md);
-
-            var deps = md.Elements().FirstOrDefault(e => e.Name.LocalName == "dependencies");
-            if (deps is not null)
-            {
-                var groups = deps.Elements().Where(e => e.Name.LocalName == "group").ToList();
-                IEnumerable<XElement> depEls;
-                if (groups.Count > 0)
-                {
-                    depEls = _target.TryPickBest(groups, x => Tfm.Parse(x.Attribute("targetFramework")?.Value), out var g, out _)
-                        ? g.Elements().Where(e => e.Name.LocalName == "dependency")
-                        : Enumerable.Empty<XElement>();
-                }
-                else depEls = deps.Elements().Where(e => e.Name.LocalName == "dependency");
-
-                foreach (var d in depEls)
-                {
-                    var did = d.Attribute("id")?.Value;
-                    if (string.IsNullOrEmpty(did)) continue;
-                    if (pkg.Dependencies.Any(x => x.Id.Equals(did, StringComparison.OrdinalIgnoreCase))) continue;
-                    pkg.Dependencies.Add(new PackageDependency(did, d.Attribute("version")?.Value ?? "0.0.0"));
-                }
-            }
-        }
-
-        // Pick assemblies: prefer ref/<tfm> (exact public surface), fall back to lib/<tfm>.
-        AddAssemblies(pkg, folder);
-        return pkg;
-    }
-
-    /// <summary>The &lt;metadata&gt; element of the package's .nuspec, or null.</summary>
-    public static XElement? ReadNuspecMetadata(string folder)
-    {
-        var nuspec = Directory.EnumerateFiles(folder, "*.nuspec").FirstOrDefault();
-        if (nuspec is null) return null;
-        try { return XDocument.Load(nuspec).Root!.Elements().FirstOrDefault(e => e.Name.LocalName == "metadata"); }
-        catch { return null; }
-    }
-
-    /// <summary>Copies descriptive nuspec metadata (not dependencies) onto the package.</summary>
-    public static void ApplyMetadata(ResolvedPackage pkg, XElement md)
-    {
-        pkg.Description = NupkgReader.Val(md, "description");
-        pkg.Authors = NupkgReader.Val(md, "authors");
-        pkg.ProjectUrl = NupkgReader.Val(md, "projectUrl");
-        pkg.Tags = NupkgReader.Val(md, "tags");
-        pkg.License = NupkgReader.Val(md, "license");
-        pkg.RepositoryUrl = md.Elements().FirstOrDefault(e => e.Name.LocalName == "repository")?.Attribute("url")?.Value;
-    }
-
-    /// <summary>Finds the XML documentation for <paramref name="dll"/>: next to it first, then anywhere in the package (lib/ vs ref/).</summary>
-    public static string? FindXmlDoc(string dll, string packageFolder)
-    {
-        var dir = Path.GetDirectoryName(dll)!;
-        var xmlName = Path.GetFileNameWithoutExtension(dll) + ".xml";
-        var xml = Path.Combine(dir, xmlName);
-        if (File.Exists(xml)) return xml;
-        return Directory.EnumerateFiles(packageFolder, "*.xml", SearchOption.AllDirectories)
-            .Where(x => Path.GetFileName(x).Equals(xmlName, StringComparison.OrdinalIgnoreCase))
-            .OrderByDescending(x => Path.GetFileName(Path.GetDirectoryName(x)) == Path.GetFileName(dir))
-            .FirstOrDefault();
-    }
-
     private void AddAssemblies(ResolvedPackage pkg, string folder)
     {
         List<(Tfm tfm, string dir)> Groups(string kind)
@@ -476,4 +254,226 @@ public sealed class PackageResolver
             pkg.Assemblies.Add(new AssemblyFile(dll, xml, chosen.Value.dir));
         }
     }
+
+    private async Task<(string folder, string source)?> FetchAsync(string id, NuVersion v)
+    {
+        foreach (var s in _sources)
+        {
+            try
+            {
+                var f = await s.GetPackageFolderAsync(id, v);
+                if (f is not null) return (f, s.Name);
+            }
+            catch (Exception ex) { Warn($"{s.Name}: cannot fetch {id} {v}: {ex.Message}"); }
+        }
+        return null;
+    }
+
+    private ResolvedPackage LoadPackage(string folder, string requestedId, string version)
+    {
+        var md = ReadNuspecMetadata(folder);
+        var pkg = new ResolvedPackage
+        {
+            Id = (md is null ? null : NupkgReader.Val(md, "id")) ?? requestedId,
+            Version = version,
+        };
+        if (md is not null)
+        {
+            ApplyMetadata(pkg, md);
+
+            var deps = md.Elements().FirstOrDefault(e => e.Name.LocalName == "dependencies");
+            if (deps is not null)
+            {
+                var groups = deps.Elements().Where(e => e.Name.LocalName == "group").ToList();
+                IEnumerable<XElement> depEls;
+                if (groups.Count > 0)
+                {
+                    depEls = _target.TryPickBest(groups, x => Tfm.Parse(x.Attribute("targetFramework")?.Value), out var g, out _)
+                        ? g.Elements().Where(e => e.Name.LocalName == "dependency")
+                        : Enumerable.Empty<XElement>();
+                }
+                else depEls = deps.Elements().Where(e => e.Name.LocalName == "dependency");
+
+                foreach (var d in depEls)
+                {
+                    var did = d.Attribute("id")?.Value;
+                    if (string.IsNullOrEmpty(did)) continue;
+                    if (pkg.Dependencies.Any(x => x.Id.Equals(did, StringComparison.OrdinalIgnoreCase))) continue;
+                    pkg.Dependencies.Add(new PackageDependency(did, d.Attribute("version")?.Value ?? "0.0.0"));
+                }
+            }
+        }
+
+        // Pick assemblies: prefer ref/<tfm> (exact public surface), fall back to lib/<tfm>.
+        AddAssemblies(pkg, folder);
+        return pkg;
+    }
+
+    private async Task<IReadOnlyList<NuVersion>> VersionsAsync(string id)
+    {
+        if (_versionCache.TryGetValue(id, out var c)) return c;
+        var all = new HashSet<NuVersion>();
+        foreach (var s in _sources)
+        {
+            try { foreach (var v in await s.GetVersionsAsync(id)) all.Add(v); }
+            catch (Exception ex) { Warn($"{s.Name}: cannot list versions of {id}: {ex.Message}"); }
+        }
+        return _versionCache[id] = all.ToList();
+    }
+
+    private void Warn(string w) { Warnings.Add(w); _log("  ! " + w); }
 }
+
+public sealed class ResolvedPackage
+{
+    public List<AssemblyFile> Assemblies { get; } = new();
+    public string? Authors { get; set; }
+    public string? ChosenFramework { get; set; }
+    public HashSet<string> DependedOnBy { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public List<PackageDependency> Dependencies { get; } = new();
+    public int Depth { get; set; }
+    public string? Description { get; set; }
+    public bool FrameworkExact { get; set; } = true;
+    public required string Id { get; init; }
+    public string? License { get; set; }
+    public string? ProjectUrl { get; set; }
+    public string? RepositoryUrl { get; set; }
+    public bool Root { get; set; }
+    public string? Source { get; set; }
+    public string? Tags { get; set; }
+    public required string Version { get; init; }
+}
+
+static class NupkgReader
+{
+    public static (string id, string version) ReadIdentity(string nupkg)
+    {
+        using var zip = ZipFile.OpenRead(nupkg);
+        var entry = zip.Entries.First(e => !e.FullName.Contains('/') && e.FullName.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase));
+        using var s = entry.Open();
+        var doc = XDocument.Load(s);
+        var md = doc.Root!.Elements().First(e => e.Name.LocalName == "metadata");
+        return (Val(md, "id")!, Val(md, "version")!);
+    }
+
+    public static string? Val(XElement parent, string name) =>
+        parent.Elements().FirstOrDefault(e => e.Name.LocalName == name)?.Value.Trim();
+}
+
+/// <summary>The local NuGet global-packages folder (~/.nuget/packages), already extracted.</summary>
+sealed class GlobalPackagesSource(string root) : IPackageSource
+{
+    public string Name => "global-packages:" + root;
+
+    public Task<string?> GetPackageFolderAsync(string id, NuVersion version)
+    {
+        var dir = Path.Combine(root, id.ToLowerInvariant(), version.Normalized.ToLowerInvariant());
+        return Task.FromResult(Directory.Exists(dir) && Directory.EnumerateFiles(dir, "*.nuspec").Any() ? dir : null);
+    }
+
+    public Task<IReadOnlyList<NuVersion>> GetVersionsAsync(string id)
+    {
+        var dir = Path.Combine(root, id.ToLowerInvariant());
+        IReadOnlyList<NuVersion> list = !Directory.Exists(dir) ? Array.Empty<NuVersion>() :
+            Directory.GetDirectories(dir)
+                .Where(d => Directory.EnumerateFiles(d, "*.nuspec").Any())
+                .Select(d => NuVersion.TryParse(Path.GetFileName(d), out var v) ? v : null)
+                .Where(v => v is not null).Cast<NuVersion>().ToList();
+        return Task.FromResult(list);
+    }
+}
+
+/// <summary>A NuGet v3 HTTP feed (nuget.org by default) using the flat-container (PackageBaseAddress) API.</summary>
+sealed class HttpV3Source(string indexUrl, HttpClient http, PackageCache cache) : IPackageSource
+{
+    private readonly Dictionary<string, IReadOnlyList<NuVersion>> _versions = new(StringComparer.OrdinalIgnoreCase);
+    private string? _base;
+    public string Name => indexUrl;
+
+    public async Task<string?> GetPackageFolderAsync(string id, NuVersion version)
+    {
+        var existing = cache.TryGetExtracted(id, version.Normalized);
+        if (existing is not null) return existing;
+        var b = await BaseAsync();
+        var lid = id.ToLowerInvariant();
+        var lver = version.Normalized.ToLowerInvariant();
+        using var resp = await http.GetAsync($"{b}{lid}/{lver}/{lid}.{lver}.nupkg");
+        if (!resp.IsSuccessStatusCode) return null;
+        var file = cache.DownloadPath(id, version.Normalized);
+        await using (var fs = File.Create(file)) await resp.Content.CopyToAsync(fs);
+        return cache.Extract(file, id, version.Normalized);
+    }
+
+    public async Task<IReadOnlyList<NuVersion>> GetVersionsAsync(string id)
+    {
+        if (_versions.TryGetValue(id, out var cached)) return cached;
+        var b = await BaseAsync();
+        using var resp = await http.GetAsync($"{b}{id.ToLowerInvariant()}/index.json");
+        if (!resp.IsSuccessStatusCode) return _versions[id] = Array.Empty<NuVersion>();
+        var json = await resp.Content.ReadFromJsonAsync<JsonElement>();
+        var list = json.GetProperty("versions").EnumerateArray()
+            .Select(e => NuVersion.TryParse(e.GetString(), out var v) ? v : null)
+            .Where(v => v is not null).Cast<NuVersion>().ToList();
+        return _versions[id] = list;
+    }
+
+    private async Task<string> BaseAsync()
+    {
+        if (_base is not null) return _base;
+        using var doc = JsonDocument.Parse(await http.GetStringAsync(indexUrl));
+        foreach (var r in doc.RootElement.GetProperty("resources").EnumerateArray())
+        {
+            var type = r.GetProperty("@type").GetString() ?? "";
+            if (type.StartsWith("PackageBaseAddress/3.0.0"))
+            {
+                _base = r.GetProperty("@id").GetString()!.TrimEnd('/') + "/";
+                return _base;
+            }
+        }
+        throw new InvalidOperationException($"Feed {indexUrl} has no PackageBaseAddress resource.");
+    }
+}
+
+/// <summary>A local folder feed containing .nupkg files (flat or nested).</summary>
+sealed class LocalFeedSource(string folder, PackageCache cache) : IPackageSource
+{
+    private Dictionary<string, List<(NuVersion v, string path)>>? _index;
+    public string Name => "folder:" + folder;
+
+    public Task<string?> GetPackageFolderAsync(string id, NuVersion version)
+    {
+        if (!Index().TryGetValue(id, out var l)) return Task.FromResult<string?>(null);
+        var hit = l.FirstOrDefault(x => x.Item1.Equals(version));
+        return Task.FromResult(hit.Item2 is null ? null : cache.Extract(hit.Item2, id, version.Normalized));
+    }
+
+    public Task<IReadOnlyList<NuVersion>> GetVersionsAsync(string id) =>
+        Task.FromResult<IReadOnlyList<NuVersion>>(Index().TryGetValue(id, out var l) ? l.Select(x => x.Item1).ToList() : Array.Empty<NuVersion>());
+
+    private Dictionary<string, List<(NuVersion, string)>> Index()
+    {
+        if (_index is not null) return _index;
+        _index = new(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in Directory.EnumerateFiles(folder, "*.nupkg", SearchOption.AllDirectories))
+        {
+            if (file.EndsWith(".symbols.nupkg", StringComparison.OrdinalIgnoreCase)) continue;
+            try
+            {
+                var (id, ver) = NupkgReader.ReadIdentity(file);
+                if (!NuVersion.TryParse(ver, out var v)) continue;
+                if (!_index.TryGetValue(id, out var l)) _index[id] = l = new();
+                l.Add((v, file));
+            }
+            catch { /* ignore unreadable package */ }
+        }
+        return _index;
+    }
+}
+
+public sealed record PackageDependency(string Id, string Range)
+{
+    public string? Resolved { get; set; }
+    public bool Excluded { get; set; }
+}
+
+public sealed record AssemblyFile(string DllPath, string? XmlPath, string Folder);

@@ -3,9 +3,6 @@ namespace NuModel;
 /// <summary>Minimal SemVer 2.0 / NuGet version implementation (no external dependencies).</summary>
 public sealed class NuVersion : IComparable<NuVersion>, IEquatable<NuVersion>
 {
-    public int[] Parts { get; }           // major, minor, patch, revision
-    public string[] Pre { get; }          // prerelease labels
-    public string Original { get; }
 
     private NuVersion(int[] parts, string[] pre, string original)
     {
@@ -13,6 +10,22 @@ public sealed class NuVersion : IComparable<NuVersion>, IEquatable<NuVersion>
     }
 
     public bool IsPrerelease => Pre.Length > 0;
+
+    /// <summary>Normalized string (as used in NuGet folder names): trailing .0 revision dropped.</summary>
+    public string Normalized
+    {
+        get
+        {
+            var core = Parts[3] != 0 ? $"{Parts[0]}.{Parts[1]}.{Parts[2]}.{Parts[3]}" : $"{Parts[0]}.{Parts[1]}.{Parts[2]}";
+            return Pre.Length > 0 ? core + "-" + string.Join('.', Pre) : core;
+        }
+    }
+    public string Original { get; }
+    public int[] Parts { get; }           // major, minor, patch, revision
+    public string[] Pre { get; }          // prerelease labels
+
+    public static NuVersion Parse(string s) =>
+        TryParse(s, out var v) ? v : throw new FormatException($"Invalid version '{s}'");
 
     public static bool TryParse(string? s, out NuVersion version)
     {
@@ -31,19 +44,6 @@ public sealed class NuVersion : IComparable<NuVersion>, IEquatable<NuVersion>
             if (!int.TryParse(segs[i], out parts[i]) || parts[i] < 0) return false;
         version = new NuVersion(parts, pre, s);
         return true;
-    }
-
-    public static NuVersion Parse(string s) =>
-        TryParse(s, out var v) ? v : throw new FormatException($"Invalid version '{s}'");
-
-    /// <summary>Normalized string (as used in NuGet folder names): trailing .0 revision dropped.</summary>
-    public string Normalized
-    {
-        get
-        {
-            var core = Parts[3] != 0 ? $"{Parts[0]}.{Parts[1]}.{Parts[2]}.{Parts[3]}" : $"{Parts[0]}.{Parts[1]}.{Parts[2]}";
-            return Pre.Length > 0 ? core + "-" + string.Join('.', Pre) : core;
-        }
     }
 
     public int CompareTo(NuVersion? other)
@@ -76,12 +76,12 @@ public sealed class NuVersion : IComparable<NuVersion>, IEquatable<NuVersion>
 /// <summary>NuGet version range: "1.0" (>= 1.0), "[1.0]", "[1.0,2.0)", "(,2.0]", "*" etc.</summary>
 public sealed class NuVersionRange
 {
-    public NuVersion? Min { get; init; }
-    public bool MinInclusive { get; init; } = true;
+    public bool Floating { get; init; }
     public NuVersion? Max { get; init; }
     public bool MaxInclusive { get; init; }
+    public NuVersion? Min { get; init; }
+    public bool MinInclusive { get; init; } = true;
     public string Original { get; init; } = "";
-    public bool Floating { get; init; }
 
     public static NuVersionRange Parse(string? s)
     {
@@ -118,6 +118,16 @@ public sealed class NuVersionRange
         };
     }
 
+    /// <summary>NuGet's rule: lowest applicable version (or highest when floating).</summary>
+    public NuVersion? Pick(IEnumerable<NuVersion> available, bool allowPrerelease)
+    {
+        var ok = available.Where(Satisfies)
+            .Where(v => allowPrerelease || !v.IsPrerelease || (Min is not null && Min.IsPrerelease))
+            .OrderBy(v => v).ToList();
+        if (ok.Count == 0) return null;
+        return Floating ? ok[^1] : ok[0];
+    }
+
     public bool Satisfies(NuVersion v)
     {
         if (Min is not null)
@@ -131,16 +141,6 @@ public sealed class NuVersionRange
             if (c > 0 || (c == 0 && !MaxInclusive)) return false;
         }
         return true;
-    }
-
-    /// <summary>NuGet's rule: lowest applicable version (or highest when floating).</summary>
-    public NuVersion? Pick(IEnumerable<NuVersion> available, bool allowPrerelease)
-    {
-        var ok = available.Where(Satisfies)
-            .Where(v => allowPrerelease || !v.IsPrerelease || (Min is not null && Min.IsPrerelease))
-            .OrderBy(v => v).ToList();
-        if (ok.Count == 0) return null;
-        return Floating ? ok[^1] : ok[0];
     }
 
     public override string ToString() => Original;

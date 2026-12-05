@@ -69,7 +69,7 @@ public sealed record Tfm(string Family, Version Version, string Platform, string
         if (candidate.Platform.Length > 0 && PName(candidate.Platform) != PName(Platform))
             return -1;
 
-        int Ver(Version v) => v.Major * 100 + v.Minor * 10 + Math.Max(0, v.Build);
+        static int Ver(Version v) => v.Major * 100 + v.Minor * 10 + Math.Max(0, v.Build);
 
         switch (Family)
         {
@@ -104,7 +104,7 @@ public sealed record Tfm(string Family, Version Version, string Platform, string
         if (list.Count == 0) return false;
         var compatible = list.Select(i => (i, s: Score(tfmOf(i)))).Where(x => x.s >= 0).OrderByDescending(x => x.s).ToList();
         if (compatible.Count > 0) { best = compatible[0].i; exact = true; return true; }
-        int Rank(Tfm t) => t.Family switch { "net" => 4, "netstandard" => 3, "netcoreapp" => 2, "netfx" => 1, _ => 0 };
+        static int Rank(Tfm t) => t.Family switch { "net" => 4, "netstandard" => 3, "netcoreapp" => 2, "netfx" => 1, _ => 0 };
         best = list.OrderByDescending(i => Rank(tfmOf(i))).ThenByDescending(i => tfmOf(i).Version)
                    .ThenBy(i => tfmOf(i).Platform.Length).First();
         return true;
