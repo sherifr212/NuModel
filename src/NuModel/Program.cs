@@ -197,6 +197,11 @@ EXAMPLES
                 if (pk.Count > 0) nupkgs.AddRange(pk.Select(Path.GetFullPath));
                 else assemblies.AddRange(Directory.GetFiles(input, "*.dll").Select(Path.GetFullPath));
             }
+            else if (LooksLikePath(input))
+            {
+                // A mistyped path must not be looked up on the package feeds as a package id.
+                throw new ArgumentException($"Input not found: {Path.GetFullPath(input)}");
+            }
             else
             {
                 var at = input.IndexOf('@');
@@ -392,6 +397,12 @@ EXAMPLES
     }
 
     /// <summary>Reads PackageReference items from a project file, honoring Directory.Packages.props.</summary>
+    private static readonly string[] InputExtensions = [".nupkg", ".dll", ".exe", ".slnx", ".sln", ".csproj", ".fsproj", ".vbproj", ".props"];
+
+    /// <summary>Package ids never contain path separators or end in one of the input file extensions.</summary>
+    private static bool LooksLikePath(string input) =>
+        input.IndexOfAny(['/', '\\']) >= 0 || InputExtensions.Any(e => input.EndsWith(e, StringComparison.OrdinalIgnoreCase));
+
     private static IEnumerable<(string id, string? version)> ReadProject(string path, Options opt, Action<string> log)
     {
         var doc = XDocument.Load(path);

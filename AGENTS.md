@@ -63,6 +63,7 @@ dotnet build src\NuModel
 
 Facts that matter when changing the build:
 
+- **SDK:** building needs the .NET 10 SDK (restore evaluates both targets). The net8.0 target exists so the packed tool runs on the .NET 8 runtime.
 - **Roslyn versions:** net10.0 uses 5.12.0. net8.0 is pinned to 5.6.0, because Roslyn 5.9+ requires net10. Code that uses Roslyn APIs must compile against both versions.
 - **Embedded viewer:** `viewer/viewer.html` is an `EmbeddedResource` (`NuModel.viewer.html`), so editing it triggers a rebuild on the next `dotnet run`. Generated HTML files are snapshots: regenerate them to see viewer changes.
 - **No test project yet.** Verification is by running the tool (see below).

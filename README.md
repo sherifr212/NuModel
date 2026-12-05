@@ -13,7 +13,7 @@ dotnet run --project src\NuModel -f net10.0 -- analyze Microsoft.Extensions.Logg
 
 ## Requirements
 
-- **.NET SDK 8 or newer** (10 recommended). The project targets `net8.0` and `net10.0`. The `net10.0` build carries the newest Roslyn (5.12), which matters in solution mode for the newest C# features and source generators. The `net8.0` build uses Roslyn 5.6.
+- **.NET 10 SDK** to build and run from source. The project targets `net8.0` and `net10.0`, and restoring it needs an SDK that knows both. The `net10.0` build carries the newest Roslyn (5.12), which matters in solution mode for the newest C# features and source generators. The `net8.0` build uses Roslyn 5.6 and lets the packed tool run on machines that have only the .NET 8 runtime.
 - **Solution mode** also needs the SDK the analyzed solution builds with (its `global.json`, if it has one), because Roslyn's `MSBuildWorkspace` asks the installed SDK to evaluate the projects.
 - **Network access** only when packages have to be downloaded. Packages already in `~/.nuget/packages` or in NuModel's cache are used offline.
 - **No AI model** is involved at any step: no service, no key, no network call for the analysis itself. Package analysis uses only `System.Reflection.Metadata` and the base class library. Solution mode adds Roslyn (`Microsoft.CodeAnalysis.Workspaces.MSBuild` with the C# and VB workspaces). Design pattern detection is plain code that reads the model.
@@ -38,7 +38,7 @@ From any other folder, give the full path of the project. Relative input and out
 dotnet run --project D:\path\to\NuModel\src\NuModel -f net10.0 -- analyze D:\code\MySolution.slnx --html D:\code\model.html
 ```
 
-Use `-f net8.0` instead if only the .NET 8 SDK is installed.
+`-f net8.0` runs the .NET 8 build instead. It still needs the .NET 10 SDK to build, but only the .NET 8 runtime to run.
 
 In the rest of this document `numodel …` is short for `dotnet run --project src\NuModel -f net10.0 -- …`.
 
@@ -57,7 +57,7 @@ numodel --help
 - With neither option, `numodel.html` is written to the current folder. With only `-o`, no HTML is written. Give both to get both.
 - `--open` opens the generated HTML in the default browser when it is done.
 - Progress goes to the console. Warnings (unresolved packages, version conflicts, projects that failed to load) are printed and also stored in the model, where the explorer shows them.
-- Exit codes: `0` success, `1` no type could be analyzed, `2` invalid arguments.
+- Exit codes: `0` success, `1` no type could be analyzed, `2` invalid arguments or an input path that does not exist.
 
 ## Usage
 
@@ -213,7 +213,7 @@ Generic interfaces are stored by their open id (``T:System.IEquatable`1``), so t
 
 ## Troubleshooting
 
-- **`The project file does not support the target framework` / `NETSDK1045`**: the `-f` given to `dotnet run` needs an SDK at least that new. Use `-f net8.0`, or install the .NET 10 SDK.
+- **`NETSDK1045` / `The current .NET SDK does not support targeting .NET 10.0`**: building NuModel needs the .NET 10 SDK, even for `-f net8.0`. Install it, or use a NuModel tool package built elsewhere (it runs on the .NET 8 runtime).
 - **`Specify which project file to use` / `Your project targets multiple frameworks`**: pass `--project src\NuModel` and `-f net10.0` (or `net8.0`) to `dotnet run`.
 - **NuModel's own options are taken by `dotnet run`**: put them after `--`. Both tools have `-f` and `-c`: the ones before `--` choose NuModel's build, the ones after it choose what NuModel analyzes.
 - **A solution project fails to load**: the warning names the project and MSBuild's reason. Usually the solution needs an SDK or workload that is not installed, or a restore that fails; run `dotnet build` on the solution to see the same error. The rest of the solution is still analyzed.
