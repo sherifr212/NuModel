@@ -232,9 +232,43 @@ Generic interfaces are stored by their open id (``T:System.IEquatable`1``), so t
 dotnet run --project src\NuModel -f net10.0 -- analyze Microsoft.Extensions.Logging -o samples\microsoft-extensions-logging.json --html samples\microsoft-extensions-logging.html
 ```
 
+### Code formatting
+
+The code style lives in `src/.editorconfig`. `src/format-code.ps1` applies it in two steps:
+
+1. [Code Butler](https://www.nuget.org/packages/code-butler) reorganizes and sorts the members of every C# file.
+2. `dotnet format` applies whitespace, code style and analyzer fixes.
+
+Code Butler is a .NET global tool; install it once and keep it current:
+
+```powershell
+dotnet tool install -g code-butler
+```
+
+```powershell
+dotnet tool update -g code-butler
+```
+
+Format everything before committing (also available in VS Code as the task *Format Codebase (Butler + dotnet format)*):
+
+```powershell
+.\src\format-code.ps1
+```
+
+Check without changing anything (task *Check Formatting*); it fails when whitespace or code style is off:
+
+```powershell
+.\src\format-code.ps1 -Check
+```
+
+The build enforces the same rules: the project sets `EnforceCodeStyleInBuild` and `AnalysisLevel=latest-recommended`, so code style and analyzer findings show up as build warnings.
+
 ## Project layout
 
 ```
+src/.editorconfig     code style rules (see Code formatting)
+src/format-code.ps1   code formatting: Code Butler + dotnet format
+src/NuModel.slnx      solution containing the CLI project
 src/NuModel/          the CLI
   Program.cs          command line, orchestration, HTML/JSON output
   Model.cs            the model (JSON contract shared with the explorer)

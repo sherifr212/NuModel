@@ -27,6 +27,9 @@ It writes the model as JSON (`-o`) and/or as one self-contained HTML file (`--ht
 ## Layout
 
 ```
+src/.editorconfig       code style rules (shared with the owner's other repositories)
+src/format-code.ps1     formatting: Code Butler + dotnet format (-Check to verify)
+src/NuModel.slnx        solution containing the CLI project
 src/NuModel/            the CLI (one project, multi-targeted net8.0 + net10.0)
   Program.cs            command line, orchestration, writes JSON/HTML (injects JSON into <script id="model-data">)
   Model.cs              JSON model DTOs (ModelRoot, PackageDto, TypeDto, MemberDto, DocDto, PatternDto, SourceInfo)
@@ -70,7 +73,8 @@ Facts that matter when changing the build:
 
 ## Verifying a change
 
-1. `dotnet build src\NuModel`: both targets must succeed with 0 warnings.
+1. `.\src\format-code.ps1` to format, then `.\src\format-code.ps1 -Check` must pass (see *Formatting* below).
+   `dotnet build src\NuModel` must build both targets with 0 errors and no new warnings.
 2. Run on a package set, for example:
    ```powershell
    dotnet run --project src\NuModel -f net10.0 -- analyze Microsoft.Extensions.Logging.Console Microsoft.Extensions.Http -o mel.json --html mel.html
@@ -112,8 +116,16 @@ Facts that matter when changing the build:
   - Relationship kinds on the canvas: `inh`, `impl`, `assoc`, `dep`, `ext`, `nest`. The legend must match how each kind is drawn.
 - **Windows paths.** The primary development machine is Windows. Source locations are stored relative to the solution folder with `/` separators, or absolute when outside it. The viewer builds `vscode://file/...` links from `options.sourceRoot`.
 
+## Formatting
+
+- Rules: `src/.editorconfig`. It is shared with the owner's other repositories; don't change it casually.
+- Format with `.\src\format-code.ps1` before every commit. It runs Code Butler (global tool `code-butler`, which reorders and sorts members) on each `.cs` file, then `dotnet format` on `src/NuModel.slnx`. Code Butler only accepts single files, so don't pass it the solution.
+- `.\src\format-code.ps1 -Check` verifies whitespace and code style without changing files. Analyzer (CA) findings are reported by the build instead, because some have no automatic fix.
+- The project sets `EnforceCodeStyleInBuild` and `AnalysisLevel=latest-recommended`. The CA warnings present when formatting was introduced (CA1051, CA1861, CA1866, CA1822, CA1827, CA1720, CA1869, CA1806, CA1036) are known; don't add new ones.
+- Keep formatting-only changes in their own commits, separate from behavior changes.
+
 ## Style
 
-- C#: nullable enabled, implicit usings, file-scoped namespaces, `var`, early returns. Comments say *why*, not what. Keep public surface minimal (`internal`/`private` by default).
+- C#: nullable enabled, implicit usings, file-scoped namespaces, early returns. Member order is whatever Code Butler produces. Comments say *why*, not what. Keep public surface minimal (`internal`/`private` by default).
 - No new NuGet dependencies without a clear need. The package path must keep working with only `System.Reflection.Metadata` + BCL; Roslyn is for solution mode.
 - User-facing text (README, CLI help, viewer labels): plain, short, concrete.
