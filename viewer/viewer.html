@@ -1,0 +1,1723 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NuModel Explorer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Bricolage+Grotesque:opsz,wght@12..96,600&display=swap">
+<style>
+/* Layout: three-pane workbench — explorer | blueprint canvas | inspector. Canvas is the hero; panes are quiet paper. */
+:root{
+  --bg:#f3f5f7; --paper:#ffffff; --sunk:#e9edf1; --line:#d5dce3; --line-2:#bcc6d0;
+  --fg:#17212b; --fg-2:#4a5866; --fg-3:#7a8794;
+  --accent:#1f6feb; --accent-ink:#ffffff; --accent-soft:#e3edfd;
+  --grid:#e2e7ec; --canvas:#f8fafb;
+  --k-class:#2f6fd0; --k-interface:#1b8a6b; --k-struct:#b4621a; --k-enum:#8a4fc0; --k-delegate:#c0396b; --k-record:#3a7f9e; --k-ext:#6b7480;
+  --warn:#a35c00; --warn-soft:#fff3df; --ok:#1b8a4b;
+  --shadow:0 1px 2px rgba(23,33,43,.06),0 4px 14px rgba(23,33,43,.07);
+  --f-ui:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-code:"IBM Plex Mono",ui-monospace,"Cascadia Code","SFMono-Regular",Menlo,Consolas,monospace;
+  --f-brand:"Bricolage Grotesque","IBM Plex Sans",system-ui,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#11161c; --paper:#171e26; --sunk:#0e1318; --line:#26313c; --line-2:#36434f;
+  --fg:#e3e9ef; --fg-2:#a9b5c1; --fg-3:#73808d;
+  --accent:#5b9dff; --accent-ink:#0b1420; --accent-soft:#1a2b44;
+  --grid:#1b232c; --canvas:#131a21;
+  --k-class:#6aa2f5; --k-interface:#43c19b; --k-struct:#e4944f; --k-enum:#b98ae6; --k-delegate:#ec74a1; --k-record:#62b4d6; --k-ext:#97a1ac;
+  --warn:#f0b057; --warn-soft:#2e2312; --ok:#4fcf86;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 6px 18px rgba(0,0,0,.35); color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#11161c; --paper:#171e26; --sunk:#0e1318; --line:#26313c; --line-2:#36434f;
+  --fg:#e3e9ef; --fg-2:#a9b5c1; --fg-3:#73808d;
+  --accent:#5b9dff; --accent-ink:#0b1420; --accent-soft:#1a2b44;
+  --grid:#1b232c; --canvas:#131a21;
+  --k-class:#6aa2f5; --k-interface:#43c19b; --k-struct:#e4944f; --k-enum:#b98ae6; --k-delegate:#ec74a1; --k-record:#62b4d6; --k-ext:#97a1ac;
+  --warn:#f0b057; --warn-soft:#2e2312; --ok:#4fcf86;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 6px 18px rgba(0,0,0,.35); color-scheme:dark}
+
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.45 var(--f-ui);overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+code,.mono{font-family:var(--f-code);font-size:.92em}
+
+/* ---------- top bar ---------- */
+#app{display:grid;grid-template-rows:auto 1fr;height:100%}
+.top{display:flex;align-items:center;gap:10px;padding:8px max(12px,env(safe-area-inset-right,0px)) 8px max(12px,env(safe-area-inset-left,0px));background:var(--paper);border-bottom:1px solid var(--line);min-width:0}
+.brand{font:600 16px/1 var(--f-brand);letter-spacing:-.01em;white-space:nowrap;display:flex;align-items:center;gap:8px}
+.brand i{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:5px;background:var(--fg);color:var(--paper);font:600 11px var(--f-code);font-style:normal}
+.title{color:var(--fg-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1 1 auto}
+.search{position:relative;flex:0 1 380px;min-width:140px}
+.search input{width:100%;padding:6px 10px 6px 28px;border:1px solid var(--line);border-radius:6px;background:var(--sunk)}
+.search svg{position:absolute;left:8px;top:50%;transform:translateY(-50%);width:14px;height:14px;stroke:var(--fg-3)}
+.search kbd{position:absolute;right:8px;top:50%;transform:translateY(-50%);font:11px var(--f-code);color:var(--fg-3);border:1px solid var(--line);border-radius:3px;padding:0 4px}
+#results{position:absolute;top:calc(100% + 4px);left:0;right:0;max-height:60vh;overflow:auto;background:var(--paper);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow);z-index:50}
+.res{display:grid;grid-template-columns:auto 1fr;gap:2px 8px;padding:6px 10px;cursor:pointer;border-bottom:1px solid var(--line)}
+.res:last-child{border-bottom:0}
+.res.on,.res:hover{background:var(--accent-soft)}
+.res .n{font-family:var(--f-code);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.res .s{grid-column:2;color:var(--fg-3);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.iconbtn{display:inline-grid;place-items:center;min-width:30px;height:30px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--fg-2);white-space:nowrap}
+.iconbtn:hover{background:var(--sunk);color:var(--fg)}
+.iconbtn.on{background:var(--accent-soft);border-color:var(--accent);color:var(--fg)}
+.iconbtn svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.7}
+.paneToggle{display:none}
+
+/* ---------- main grid ---------- */
+.main{display:grid;grid-template-columns:var(--left,290px) 1fr var(--right,400px);min-height:0}
+.pane{background:var(--paper);display:flex;flex-direction:column;min-height:0;min-width:0}
+#left{border-right:1px solid var(--line)}
+#right{border-left:1px solid var(--line)}
+.tabs{display:flex;flex-wrap:wrap;border-bottom:1px solid var(--line);padding:0 8px;gap:0 2px;flex:none}
+.tab{border:0;background:none;padding:9px 5px 7px;font-size:12px;white-space:nowrap;color:var(--fg-3);border-bottom:2px solid transparent;font-weight:500}
+.tab.on{color:var(--fg);border-bottom-color:var(--accent)}
+.scroll{overflow:auto;flex:1;min-height:0}
+
+/* explorer tree */
+.tree{padding:6px 0 24px}
+.row{display:flex;align-items:center;gap:6px;padding:3px 10px 3px calc(10px + var(--d,0) * 14px);cursor:pointer;white-space:nowrap;min-width:0}
+.row:hover{background:var(--sunk)}
+.row.sel{background:var(--accent-soft)}
+.row .tw{width:12px;flex:none;color:var(--fg-3);font-size:10px;text-align:center}
+.row .lbl{overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+.row .meta{color:var(--fg-3);font-size:11px;font-variant-numeric:tabular-nums}
+.row .add{opacity:0;border:0;background:none;color:var(--fg-3);padding:0 2px;font-size:15px;line-height:1}
+.row:hover .add{opacity:1}
+.row .add:hover{color:var(--accent)}
+.row.pkg .lbl{font-weight:600}
+.row.ns .lbl{font-family:var(--f-code);font-size:12px;color:var(--fg-2)}
+.row.ty .lbl{font-family:var(--f-code);font-size:12px}
+.dot{width:6px;height:6px;border-radius:50%;flex:none;background:transparent;border:1px solid var(--line-2)}
+.dot.seen{background:var(--ok);border-color:var(--ok)}
+.swatch{width:9px;height:9px;border-radius:2px;flex:none}
+.chip{display:inline-flex;align-items:center;gap:4px;padding:0 6px;border-radius:4px;font-size:11px;line-height:18px;background:var(--sunk);color:var(--fg-2);white-space:nowrap}
+.chip.root{background:var(--accent-soft);color:var(--fg)}
+.k{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:3px;font:600 10px/1 var(--f-code);color:#fff;flex:none}
+.k-class{background:var(--k-class)} .k-interface{background:var(--k-interface)} .k-struct{background:var(--k-struct)}
+.k-enum{background:var(--k-enum)} .k-delegate{background:var(--k-delegate)} .k-record{background:var(--k-record)} .k-ext{background:var(--k-ext)}
+.k-external{background:transparent;border:1px dashed var(--fg-3);color:var(--fg-3)}
+
+/* ---------- canvas ---------- */
+#stage{position:relative;overflow:hidden;background:var(--canvas);background-image:radial-gradient(var(--grid) 1px,transparent 1px);background-size:20px 20px;touch-action:none;cursor:grab;min-width:0}
+#stage.panning{cursor:grabbing}
+#world{position:absolute;left:0;top:0;transform-origin:0 0}
+#edges{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+#hulls{position:absolute;left:0;top:0}
+.hull{position:absolute;border:1.5px dashed var(--line-2);border-radius:14px;background:color-mix(in srgb,var(--hc) 6%,transparent)}
+.hull b{position:absolute;top:-11px;left:14px;background:var(--canvas);padding:0 6px;font:600 12px var(--f-ui);color:var(--fg-2);white-space:nowrap;display:flex;gap:6px;align-items:center}
+.node{position:absolute;width:max-content;min-width:170px;max-width:380px;background:var(--paper);border:1px solid var(--line-2);border-radius:7px;box-shadow:var(--shadow);transition:left .35s ease,top .35s ease,opacity .2s;cursor:default;user-select:none}
+.node.sel{outline:2px solid var(--accent);outline-offset:1px}
+.node.dim{opacity:.28}
+.node.ext{border-style:dashed;background:var(--sunk);box-shadow:none}
+.node.pinned::after{content:"";position:absolute;top:-4px;right:-4px;width:9px;height:9px;border-radius:50%;background:var(--accent);border:2px solid var(--paper)}
+.nh{display:flex;gap:8px;align-items:flex-start;padding:7px 10px 7px 9px;border-top:4px solid var(--pc,var(--line-2));border-radius:7px 7px 0 0;cursor:move}
+.nh .tx{min-width:0;flex:1 1 auto}
+.ster{font:11px var(--f-code);color:var(--fg-3);line-height:1.2}
+.nm{font:600 13px/1.25 var(--f-code);overflow-wrap:break-word}
+.nm.abstract{font-style:italic}
+.nsub{font-size:11px;color:var(--fg-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:0;min-width:100%}
+.nbadges{display:flex;gap:4px;flex-wrap:wrap;margin-top:3px}
+.nbadge{font-size:10.5px;padding:0 5px;border-radius:3px;background:var(--warn-soft);color:var(--warn);line-height:16px}
+.nbadge.split{background:var(--accent-soft);color:var(--accent)}
+.nbadge.pat{background:color-mix(in srgb,var(--k-delegate) 16%,transparent);color:var(--k-delegate)}
+.pat{border:1px solid var(--line);border-radius:6px;padding:7px 9px;margin:6px 0;background:var(--sunk)}
+.pat .pn{font-weight:600}.pat .pr{color:var(--fg-2)}.pat .why{font-size:12px;color:var(--fg-2);margin:3px 0}
+.chip.conf-medium{background:var(--warn-soft);color:var(--warn)}
+.srcl{font-family:var(--f-mono,monospace);font-size:11.5px}
+.cmt{white-space:pre-wrap;font-size:12.5px;color:var(--fg-2);border-left:2px solid var(--line-2);padding:2px 0 2px 8px;margin:6px 0}
+.ntools{display:flex;gap:2px;opacity:0;transition:opacity .15s}
+.node:hover .ntools,.node.sel .ntools{opacity:1}
+.ntools button{border:0;background:none;width:22px;height:22px;border-radius:4px;color:var(--fg-3);display:grid;place-items:center;padding:0}
+.ntools button:hover{background:var(--sunk);color:var(--fg)}
+.ntools svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.8}
+.ncount{padding:4px 10px 7px;color:var(--fg-3);font-size:11px;border-top:1px solid var(--line);cursor:pointer}
+.ncount:hover{color:var(--accent)}
+.comp{border-top:1px solid var(--line);padding:3px 0}
+.comp h6{margin:0;padding:2px 10px 1px;font:500 10px var(--f-ui);letter-spacing:.06em;text-transform:uppercase;color:var(--fg-3)}
+.mr{display:flex;gap:6px;align-items:baseline;padding:1px 10px;font:12px/1.5 var(--f-code);cursor:pointer;white-space:nowrap}
+.mr:hover{background:var(--accent-soft)}
+.mr.sel{background:var(--accent-soft);box-shadow:inset 2px 0 var(--accent)}
+.mr .vis{width:10px;color:var(--fg-3);flex:none;text-align:center}
+.mr .mn{overflow:hidden;text-overflow:ellipsis;max-width:330px}
+.mr .mt{color:var(--fg-3);overflow:hidden;text-overflow:ellipsis;max-width:180px}
+.mr.static .mn{text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:2px}
+.mr.abstract .mn{font-style:italic}
+.mr.obsm .mn{text-decoration:line-through;color:var(--fg-3)}
+.mr .from{font:10.5px var(--f-ui);color:var(--fg-3);padding:0 4px;border-radius:3px;background:var(--sunk)}
+.mr .go{margin-left:auto;border:0;background:none;color:var(--fg-3);padding:0 0 0 6px;font-size:12px}
+.mr .go:hover{color:var(--accent)}
+.more{padding:2px 10px 4px;color:var(--accent);font-size:11px;cursor:pointer}
+/* overview zoom: keep every box its real size (so the layout stays valid) but turn text rows into skeleton bars */
+#world.far .ntools{visibility:hidden}
+#world.far .mr span,#world.far .ncount,#world.far .comp h6,#world.far .nsub,#world.far .ster,#world.far .nbadge{color:transparent;background:var(--sunk);border-radius:2px}
+#world.far .mr .go{visibility:hidden}
+
+.edge{fill:none;stroke:var(--fg-3);stroke-width:1.3}
+.edge.inh{stroke:var(--fg-2);stroke-width:1.5}
+.edge.impl{stroke:var(--k-interface);stroke-dasharray:6 4;stroke-width:1.4}
+.edge.assoc{stroke:var(--fg-3)}
+.edge.dep{stroke:var(--fg-3);stroke-dasharray:2 4;opacity:.8}
+.edge.ext{stroke:var(--k-delegate);stroke-dasharray:8 3 2 3;stroke-width:1.4}
+.edge.nest{stroke:var(--fg-3);stroke-dasharray:1 3}
+.edge.cross{stroke-width:2.4}
+.edge.faded{opacity:.15}
+.edge.hot{stroke:var(--accent);opacity:1;stroke-width:2.4}
+.elabel{font:11px var(--f-code);fill:var(--fg-2);paint-order:stroke;stroke:var(--canvas);stroke-width:4px;stroke-linejoin:round}
+.elabel.faded{opacity:.15}
+#world.far .elabel{display:none}
+
+.canvasbar{position:absolute;left:12px;top:12px;display:flex;gap:6px;flex-wrap:wrap;z-index:5;max-width:calc(100% - 24px)}
+.group{display:flex;background:var(--paper);border:1px solid var(--line);border-radius:7px;box-shadow:var(--shadow);overflow:hidden}
+.group .iconbtn{border:0;border-radius:0;border-right:1px solid var(--line);height:30px}
+.group .iconbtn:last-child{border-right:0}
+.zoomlbl{min-width:46px;font:11.5px var(--f-code);color:var(--fg-2);display:grid;place-items:center;font-variant-numeric:tabular-nums}
+.legend{position:absolute;left:12px;bottom:12px;background:var(--paper);border:1px solid var(--line);border-radius:7px;padding:8px 10px;box-shadow:var(--shadow);font-size:11.5px;z-index:5;display:grid;grid-template-columns:auto auto;gap:3px 14px;max-width:calc(100% - 24px)}
+.legend label{display:flex;align-items:center;gap:6px;white-space:nowrap;cursor:pointer;color:var(--fg-2)}
+.legend svg{width:30px;height:10px;overflow:visible}
+.legend input{margin:0}
+.legend .lt{grid-column:1/-1;font:500 10px var(--f-ui);letter-spacing:.06em;text-transform:uppercase;color:var(--fg-3)}
+.empty{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;padding:24px}
+.empty div{max-width:420px;text-align:center;color:var(--fg-2);pointer-events:auto}
+.empty h2{font:600 22px/1.2 var(--f-brand);color:var(--fg);margin:0 0 8px;text-wrap:balance}
+.empty p{margin:0 0 14px}
+.drop{border:2px dashed var(--line-2);border-radius:12px;padding:22px;background:var(--paper)}
+.drop.over{border-color:var(--accent);background:var(--accent-soft)}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink);font-weight:500}
+.btn.ghost{background:var(--paper);color:var(--fg);border-color:var(--line)}
+.btn.sm{padding:3px 9px;font-size:12px}
+
+/* menu */
+.menu{position:fixed;z-index:100;background:var(--paper);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow);padding:4px;min-width:230px;font-size:12.5px}
+.menu button{display:flex;width:100%;gap:8px;justify-content:space-between;align-items:center;border:0;background:none;padding:5px 10px;border-radius:5px;text-align:left}
+.menu button:hover:not(:disabled){background:var(--accent-soft)}
+.menu button:disabled{color:var(--fg-3);cursor:default}
+.menu button span:last-child{color:var(--fg-3);font-variant-numeric:tabular-nums;font-size:11.5px}
+.menu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
+.menu .mh{padding:4px 10px 2px;font:500 10px var(--f-ui);letter-spacing:.06em;text-transform:uppercase;color:var(--fg-3)}
+.tip{position:fixed;z-index:120;max-width:380px;background:var(--fg);color:var(--paper);padding:7px 10px;border-radius:6px;font-size:12px;pointer-events:none;box-shadow:var(--shadow)}
+.tip code{color:inherit}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--fg);color:var(--paper);padding:8px 14px;border-radius:7px;z-index:130;font-size:12.5px;box-shadow:var(--shadow)}
+
+/* ---------- inspector ---------- */
+.insp{padding:14px 16px 40px;display:flex;flex-direction:column;gap:14px}
+.ihead{display:flex;flex-direction:column;gap:4px}
+.ihead .crumbs{display:flex;gap:6px;align-items:center;color:var(--fg-3);font-size:11.5px;flex-wrap:wrap}
+.ihead h1{margin:0;font:600 19px/1.25 var(--f-code);overflow-wrap:anywhere;text-wrap:balance}
+.ihead .where{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.navbtns{display:flex;gap:4px;margin-left:auto}
+.navbtns button{border:1px solid var(--line);background:var(--paper);border-radius:5px;width:26px;height:24px;color:var(--fg-2);padding:0}
+.navbtns button:disabled{opacity:.35;cursor:default}
+.sig{font:12px/1.55 var(--f-code);background:var(--sunk);border:1px solid var(--line);border-radius:6px;padding:8px 10px;white-space:pre-wrap;overflow-wrap:anywhere}
+.sig a,.doc a,.lnk{color:var(--accent);text-decoration:none;cursor:pointer}
+.sig a:hover,.doc a:hover,.lnk:hover{text-decoration:underline}
+.doc{line-height:1.55;overflow-wrap:anywhere}
+.doc p{margin:.4em 0}
+.doc pre{font:12px/1.5 var(--f-code);background:var(--sunk);border-radius:6px;padding:8px 10px;overflow:auto;white-space:pre}
+.doc code{background:var(--sunk);padding:0 3px;border-radius:3px}
+.doc code.pref{background:none;color:var(--fg-2);font-style:italic}
+.doc a.ext{color:var(--fg-2);cursor:help;border-bottom:1px dotted var(--fg-3)}
+.doc table{border-collapse:collapse;margin:.4em 0;font-size:12px}
+.doc td,.doc th{border:1px solid var(--line);padding:3px 6px;text-align:left;vertical-align:top}
+.doc ul,.doc ol{margin:.3em 0;padding-left:1.3em}
+.nodoc{color:var(--fg-3);font-style:italic}
+.obs{background:var(--warn-soft);color:var(--warn);padding:6px 10px;border-radius:6px;font-size:12.5px}
+.sec h3{margin:0 0 6px;font:500 10.5px var(--f-ui);letter-spacing:.07em;text-transform:uppercase;color:var(--fg-3);display:flex;gap:8px;align-items:center}
+.sec h3 .c{font-variant-numeric:tabular-nums}
+.chain{display:flex;flex-direction:column;gap:2px;font:12px var(--f-code)}
+.chain .li{display:flex;gap:6px;align-items:center;padding:2px 0;min-width:0}
+.chain .li .lnk,.chain .li .ext{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chain .li .p{margin-left:auto;font:11px var(--f-ui);color:var(--fg-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:48%;flex:none}
+.chain .li .lnk,.chain .li>.ext{flex:0 1 auto;min-width:0}
+.chain .ext{color:var(--fg-3)}
+.mfilter{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px}
+.mfilter input[type=search]{flex:1 1 140px;min-width:0;padding:4px 8px;border:1px solid var(--line);border-radius:5px;background:var(--sunk)}
+.tog{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--fg-2);cursor:pointer;white-space:nowrap}
+.mlist{display:flex;flex-direction:column}
+.mgroup{font:500 10.5px var(--f-ui);letter-spacing:.06em;text-transform:uppercase;color:var(--fg-3);padding:8px 0 3px;border-bottom:1px solid var(--line);margin-bottom:2px}
+.mi{border-radius:5px}
+.mi>.mhd{display:flex;gap:6px;align-items:baseline;padding:4px 6px;cursor:pointer;font:12px/1.45 var(--f-code);min-width:0}
+.mi>.mhd:hover{background:var(--sunk)}
+.mi.open{background:var(--sunk)}
+.mi .mhd .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+.mi .mhd .t .ty{color:var(--fg-3)}
+.mi .mhd .src{font:10.5px var(--f-ui);color:var(--fg-3);white-space:nowrap}
+.mi .mhd .src.cross{color:var(--k-delegate)}
+.mi .sum{font:12px/1.45 var(--f-ui);color:var(--fg-2);padding:0 6px 4px 22px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.mi.open .sum{display:none}
+.mi .mbody{padding:2px 8px 10px 22px;display:flex;flex-direction:column;gap:8px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:12.5px}
+.kv dt{font-family:var(--f-code);color:var(--fg-2)}
+.kv dd{margin:0;min-width:0}
+.lab{font:500 10.5px var(--f-ui);letter-spacing:.06em;text-transform:uppercase;color:var(--fg-3);margin-bottom:2px}
+.bar{height:6px;border-radius:3px;background:var(--sunk);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--ok)}
+.bar i.doc{background:var(--accent)}
+.cov{display:flex;flex-direction:column;gap:12px;padding:12px}
+.covpkg{display:flex;flex-direction:column;gap:5px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.covpkg .h{display:flex;gap:6px;align-items:center;font-weight:600;min-width:0}
+.covpkg .h span:first-of-type{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.covpkg .n{display:flex;justify-content:space-between;font-size:11.5px;color:var(--fg-3);font-variant-numeric:tabular-nums}
+.small{font-size:11.5px;color:var(--fg-3);overflow-wrap:anywhere}
+.warnlist{font-size:12px;color:var(--warn);display:flex;flex-direction:column;gap:4px}
+
+/* resizers */
+.rz{position:absolute;top:0;bottom:0;width:6px;cursor:col-resize;z-index:6}
+
+@media (max-width:900px){
+  .main{grid-template-columns:1fr}
+  #left,#right{position:fixed;top:47px;bottom:0;width:min(92vw,400px);z-index:40;box-shadow:var(--shadow);transform:translateX(-105%);transition:transform .2s}
+  #left{left:0;padding-left:env(safe-area-inset-left,0px)}
+  #right{right:0;transform:translateX(105%);padding-right:env(safe-area-inset-right,0px)}
+  #left.open,#right.open{transform:none}
+  .paneToggle{display:inline-grid}
+  .title{display:none}
+  .brand span{display:none}
+  .search kbd{display:none}
+  .legend{display:none}
+}
+@media (prefers-reduced-motion:reduce){.node,#left,#right{transition:none}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="top">
+    <button class="iconbtn paneToggle" id="tLeft" title="Explorer" aria-label="Explorer"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
+    <div class="brand"><i>{}</i><span>NuModel</span></div>
+    <div class="title" id="title"></div>
+    <div class="search">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input id="q" type="search" placeholder="Search types and members" autocomplete="off" aria-label="Search types and members">
+      <kbd>/</kbd>
+      <div id="results" hidden></div>
+    </div>
+    <button class="iconbtn" id="openBtn" title="Open a model .json file">Open…</button>
+    <input type="file" id="file" accept=".json,application/json" hidden>
+    <button class="iconbtn paneToggle" id="tRight" title="Inspector" aria-label="Inspector"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg></button>
+  </header>
+  <div class="main" id="main">
+    <aside class="pane" id="left">
+      <div class="tabs" role="tablist">
+        <button class="tab on" data-tab="pkgs">Packages</button>
+        <button class="tab" data-tab="nss">Namespaces</button>
+        <button class="tab" data-tab="pat">Patterns</button>
+        <button class="tab" data-tab="cov">Coverage</button>
+        <button class="tab" data-tab="views">Views</button>
+      </div>
+      <div class="scroll" id="leftBody"></div>
+    </aside>
+    <section id="stage" aria-label="Model diagram">
+      <div id="world"><div id="hulls"></div><svg id="edges"></svg></div>
+      <div class="canvasbar">
+        <div class="group">
+          <button class="iconbtn" id="zOut" title="Zoom out (−)"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
+          <div class="zoomlbl" id="zLbl">100%</div>
+          <button class="iconbtn" id="zIn" title="Zoom in (+)"><svg viewBox="0 0 24 24"><path d="M6 12h12M12 6v12"/></svg></button>
+          <button class="iconbtn" id="zFit" title="Fit diagram (F)"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+        </div>
+        <div class="group">
+          <button class="iconbtn" id="lHier" title="Layered layout: base types above derived types">Hierarchy</button>
+          <button class="iconbtn" id="lPkg" title="Group the diagram by package">By package</button>
+          <button class="iconbtn" id="relayout" title="Re-run layout (L)"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v4h-4"/></svg></button>
+        </div>
+        <div class="group">
+          <button class="iconbtn" id="expAll" title="Show members on every node">Members</button>
+          <button class="iconbtn" id="crossBtn" title="Emphasize relationships that cross package boundaries">Cross-package</button>
+        </div>
+        <div class="group">
+          <button class="iconbtn" id="undo" title="Undo canvas change (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+          <button class="iconbtn" id="redo" title="Redo (Ctrl+Shift+Z)"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
+          <button class="iconbtn" id="mermaid" title="Copy the diagram as a Mermaid class diagram">Mermaid</button>
+          <button class="iconbtn" id="clear" title="Remove everything from the canvas">Clear</button>
+        </div>
+      </div>
+      <div class="legend" id="legend"></div>
+      <div class="empty" id="empty" hidden></div>
+    </section>
+    <aside class="pane" id="right"><div class="scroll" id="rightBody"></div></aside>
+  </div>
+</div>
+<script id="model-data" type="application/json"></script>
+<script>
+"use strict";
+/* ============================================================================================
+   NuModel Explorer — navigates the type model produced by `numodel analyze`.
+   Data: types (id = XML doc id "T:Ns.Type`1"), members, externals, packages.
+   ============================================================================================ */
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const h = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") e.className = v;
+    else if (k === "style") e.style.cssText = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "html") e.innerHTML = v;
+    else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) e.append(k.nodeType ? k : document.createTextNode(String(k)));
+  return e;
+};
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } }
+};
+function toast(msg) {
+  const t = h("div", { class: "toast", role: "status" }, msg);
+  document.body.append(t); setTimeout(() => t.remove(), 2200);
+}
+
+/* ---------------------------------- model indexing ---------------------------------- */
+let M = null;            // raw model
+const IX = {};           // indexes
+
+const KIND_LETTER = { class: "C", interface: "I", struct: "S", "record struct": "R", enum: "E", delegate: "D", record: "R" };
+const kindCls = k => "k-" + ({ "record struct": "record" }[k] || k);
+const PKG_HUES = ["#2f6fd0", "#1b8a6b", "#b4621a", "#8a4fc0", "#c0396b", "#3a7f9e", "#7a8a1c", "#b23a2e", "#4a5bd1", "#2c8c8c", "#9a6b2f", "#6d4fa8"];
+
+function indexModel(model) {
+  M = model;
+  IX.types = new Map(); IX.ext = new Map(); IX.members = new Map();
+  IX.derived = new Map(); IX.implementers = new Map(); IX.nested = new Map();
+  IX.extOf = new Map(); IX.usedBy = new Map(); IX.uses = new Map();
+  IX.pkgs = new Map(); IX.pkgColor = new Map(); IX.ns = new Map();
+  const push = (map, k, v) => { let a = map.get(k); if (!a) map.set(k, a = []); a.push(v); };
+
+  (M.packages || []).forEach((p, i) => { IX.pkgs.set(p.id, p); IX.pkgColor.set(p.id, PKG_HUES[i % PKG_HUES.length]); });
+  for (const t of M.types) {
+    IX.types.set(t.id, t);
+    if (!IX.pkgs.has(t.pkg)) { IX.pkgs.set(t.pkg, { id: t.pkg, version: "", assemblies: [t.asm], deps: [], usedBy: [] }); IX.pkgColor.set(t.pkg, PKG_HUES[IX.pkgColor.size % PKG_HUES.length]); }
+    let ns = IX.ns.get(t.ns); if (!ns) IX.ns.set(t.ns, ns = { name: t.ns, types: [], pkgs: new Set() });
+    ns.types.push(t); ns.pkgs.add(t.pkg); (t.parts || []).forEach(p => ns.pkgs.add(p.pkg));
+  }
+  for (const e of M.externals || []) IX.ext.set(e.id, e);
+  // .NET metadata lists every interface of the closure; keep the direct ones for edges and "implemented by"
+  IX.directIfaces = new Map();
+  for (const t of M.types) IX.directIfaces.set(t.id, directInterfaces(t));
+  for (const t of M.types) {
+    if (t.base) push(IX.derived, t.base, t.id);
+    for (const i of IX.directIfaces.get(t.id)) push(IX.implementers, i, t.id);
+    if (t.decl) push(IX.nested, t.decl, t.id);
+    const uses = new Map();
+    for (const m of t.members) {
+      IX.members.set(m.id, { m, t });
+      if (m.ext) push(IX.extOf, m.ext, { m, t });
+      for (const r of m.refs || []) {
+        if (r === t.id) continue;
+        const assoc = (m.kind === "property" || m.kind === "field" || m.kind === "event" || m.kind === "indexer" || m.kind === "const") && (m.tref || []).includes(r);
+        const u = uses.get(r) || { assoc: [], dep: [] };
+        (assoc ? u.assoc : u.dep).push(m); uses.set(r, u);
+      }
+    }
+    IX.uses.set(t.id, uses);
+    for (const [r, u] of uses) push(IX.usedBy, r, { t, u });
+  }
+  // documentation stats
+  IX.stats = new Map();
+  for (const t of M.types) {
+    const s = IX.stats.get(t.pkg) || { types: 0, members: 0, docMembers: 0, docTypes: 0 };
+    s.types++; if (t.doc && t.doc.summary) s.docTypes++;
+    for (const m of t.members) { s.members++; if (m.doc && (m.doc.summary || m.doc.inherited)) s.docMembers++; }
+    IX.stats.set(t.pkg, s);
+  }
+  IX.storeKey = "numodel:" + (M.title || "") + ":" + (M.created || "");
+}
+const T = id => IX.types.get(id);
+/** interfaces a type declares itself: drops those implied by another listed interface or by the base classes */
+function directInterfaces(t) {
+  const list = t.ifaces || []; if (list.length < 2 && !t.base) return list;
+  const implied = new Set();
+  const closure = (id, seen = new Set()) => { const x = IX.types.get(id); for (const i of x?.ifaces || []) if (!seen.has(i)) { seen.add(i); closure(i, seen); } return seen; };
+  for (const i of list) for (const j of closure(i)) implied.add(j);
+  const fromBase = new Set();
+  for (let b = t.base, guard = 0; b && guard < 50; b = IX.types.get(b)?.base, guard++) for (const j of IX.types.get(b)?.ifaces || []) { fromBase.add(j); for (const k of closure(j)) fromBase.add(k); }
+  // Ids of generic interfaces are open (IEquatable`1), so a record's own IEquatable<Self> looks like its base's
+  // IEquatable<Base>: keep it direct when the signature closes it over this very type.
+  const selfClosed = i => /`\d+$/.test(i) && t.sig && new RegExp("\\b" + i.replace(/^T:(.*\.)?/, "").replace(/`\d+$/, "") + "<([^<>]*,\\s*)?" + t.name + "\\b").test(t.sig);
+  return list.filter(i => !implied.has(i) && !(fromBase.has(i) && !selfClosed(i)));
+}
+const directIfaces = id => IX.directIfaces?.get(id) || T(id)?.ifaces || [];
+const known = id => IX.types.has(id);
+function typeLabel(id) {
+  const t = T(id); if (t) return t.full;
+  const e = IX.ext.get(id); if (e) return e.name;
+  return id.replace(/^T:/, "").replace(/.*\./, "").replace(/`\d+/, "<…>");
+}
+function nsOf(id) { const t = T(id); if (t) return t.ns; const e = IX.ext.get(id); return e ? e.ns : ""; }
+function pkgColor(p) { return IX.pkgColor.get(p) || "var(--line-2)"; }
+function baseChain(id) { const out = []; const seen = new Set(); let t = T(id); while (t && t.base && !seen.has(t.base)) { seen.add(t.base); out.push(t.base); t = T(t.base); } return out; }
+function allInterfaces(id) {
+  const out = []; const seen = new Set(); const st = [];
+  const add = tid => { const t = T(tid); (t?.ifaces || []).forEach(i => st.push(i)); };
+  add(id); baseChain(id).forEach(add);
+  while (st.length) { const i = st.shift(); if (seen.has(i)) continue; seen.add(i); out.push(i); add(i); }
+  return out;
+}
+function descendants(id, out = new Set()) {
+  for (const d of [...(IX.derived.get(id) || []), ...(IX.implementers.get(id) || [])]) if (!out.has(d)) { out.add(d); descendants(d, out); }
+  return out;
+}
+/** extension methods that apply to a type: declared for it, its base types or its interfaces */
+function applicableExtensions(id) {
+  const targets = [id, ...baseChain(id), ...allInterfaces(id)];
+  const out = [];
+  for (const tg of targets) for (const x of IX.extOf.get(tg) || []) out.push({ ...x, via: tg });
+  return out;
+}
+
+/* ---------------------------------- coverage (explored) ---------------------------------- */
+let explored = new Set();
+function loadExplored() { explored = new Set(store.get(IX.storeKey + ":explored", [])); }
+function markExplored(id) {
+  if (!known(id) || explored.has(id)) return;
+  explored.add(id); store.set(IX.storeKey + ":explored", [...explored]);
+  $$(`.dot[data-id="${CSS.escape(id)}"]`).forEach(d => d.classList.add("seen"));
+  if (leftTab === "cov") renderLeft();
+}
+
+/* ---------------------------------- canvas state ---------------------------------- */
+const S = {
+  nodes: new Map(),   // id -> { id, x, y, w, h, expanded, pinned, el }
+  scale: 1, tx: 40, ty: 60,
+  layout: "hier",
+  edgeKinds: { inh: true, impl: true, assoc: true, dep: false, ext: true, nest: true },
+  crossOnly: false,
+  sel: null, selMember: null,
+};
+const world = $("#world"), stage = $("#stage"), edgesSvg = $("#edges"), hullsEl = $("#hulls");
+const undoStack = [], redoStack = [];
+function snapshot() { return [...S.nodes.values()].map(n => ({ id: n.id, x: n.x, y: n.y, e: n.expanded, p: n.pinned })); }
+function checkpoint() { undoStack.push(snapshot()); if (undoStack.length > 80) undoStack.shift(); redoStack.length = 0; }
+function restore(snap) {
+  for (const id of [...S.nodes.keys()]) if (!snap.find(s => s.id === id)) removeNode(id, true);
+  for (const s of snap) { const n = S.nodes.get(s.id) || addNode(s.id, { silent: true }); if (!n) continue; n.x = s.x; n.y = s.y; n.pinned = s.p; if (n.expanded !== s.e) { n.expanded = s.e; renderNode(n); } place(n); }
+  drawEdges(); updateEmpty();
+}
+
+function addNode(id, opt = {}) {
+  if (S.nodes.has(id)) return S.nodes.get(id);
+  if (!known(id) && !IX.ext.has(id)) return null;
+  const n = { id, x: opt.x ?? 0, y: opt.y ?? 0, w: 0, h: 0, expanded: opt.expanded ?? false, pinned: false, fresh: true, el: null };
+  S.nodes.set(id, n);
+  renderNode(n);
+  if (!opt.silent) updateEmpty();
+  return n;
+}
+function removeNode(id, silent) {
+  const n = S.nodes.get(id); if (!n) return;
+  n.el.remove(); S.nodes.delete(id);
+  if (S.sel === id && !silent) { S.sel = null; }
+  if (!silent) { drawEdges(); updateEmpty(); }
+}
+
+const ICON = {
+  members: '<svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h9"/></svg>',
+  nbr: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><circle cx="4.5" cy="5" r="1.8"/><circle cx="19.5" cy="5" r="1.8"/><circle cx="12" cy="20.5" r="1.8"/><path d="M10.3 10.3L5.8 6.3M13.7 10.3l4.5-4M12 14.5v4.2"/></svg>',
+  focus: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>',
+  pin: '<svg viewBox="0 0 24 24"><path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/></svg>',
+  close: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+};
+
+function stereotype(t) {
+  const mods = (t.mods || []).filter(m => m !== "sealed");
+  if (t.kind === "class" && !mods.length) return "";
+  return "«" + [...mods, t.kind === "class" ? "" : t.kind].filter(Boolean).join(" ") + "»";
+}
+const VIS = { public: "+", protected: "#", "protected internal": "#", internal: "~", "private protected": "-", private: "-" };
+const MEMBER_LIMIT = 14;
+
+function renderNode(n) {
+  const t = T(n.id), ext = !t ? IX.ext.get(n.id) : null;
+  const el = n.el || h("div", { class: "node", "data-id": n.id });
+  el.innerHTML = "";
+  el.classList.toggle("ext", !!ext);
+  el.classList.toggle("sel", S.sel === n.id);
+  el.classList.toggle("pinned", n.pinned);
+  if (ext) {
+    el.append(h("div", { class: "nh", style: "--pc:var(--line-2)" },
+      h("div", { class: "tx" }, h("div", { class: "ster" }, "external"), h("div", { class: "nm" }, ext.name), h("div", { class: "nsub" }, (ext.ns || "") + (ext.asm ? " · " + ext.asm : ""))),
+      h("div", { class: "ntools" }, toolBtn("nbr", "Show types that use this", e => openNeighborMenu(n.id, e)), toolBtn("close", "Remove from canvas", () => { checkpoint(); removeNode(n.id); }))));
+  } else {
+    const badges = [];
+    if (t.parts) badges.push(h("span", { class: "nbadge split", title: "Contributed by: " + t.parts.map(p => p.pkg).join(", ") }, `split · ${t.parts.length} packages`));
+    if (t.obsolete) badges.push(h("span", { class: "nbadge", title: t.obsolete }, "obsolete"));
+    for (const p of (t.patterns || []).slice(0, 2)) badges.push(h("span", { class: "nbadge pat", title: `${p.name} — ${p.role}: ${p.why}` }, p.role === p.name ? p.name : `${p.name} · ${p.role}`));
+    if ((t.patterns || []).length > 2) badges.push(h("span", { class: "nbadge pat", title: t.patterns.slice(2).map(p => p.name + " · " + p.role).join("\n") }, `+${t.patterns.length - 2}`));
+    el.append(h("div", { class: "nh", style: `--pc:${pkgColor(t.pkg)}` },
+      h("span", { class: "k " + kindCls(t.kind) }, KIND_LETTER[t.kind] || "?"),
+      h("div", { class: "tx" },
+        stereotype(t) ? h("div", { class: "ster" }, stereotype(t)) : null,
+        h("div", { class: "nm" + ((t.mods || []).includes("abstract") || t.kind === "interface" ? " abstract" : "") }, t.full),
+        h("div", { class: "nsub", title: `${t.ns} · ${t.pkg}` }, t.ns + " · " + t.pkg),
+        badges.length ? h("div", { class: "nbadges" }, badges) : null),
+      h("div", { class: "ntools" },
+        toolBtn("members", n.expanded ? "Collapse members" : "Show members", () => toggleExpand(n.id)),
+        toolBtn("nbr", "Add related types", e => openNeighborMenu(n.id, e)),
+        toolBtn("focus", "Focus: keep only this type and its direct relations", () => focusOn(n.id)),
+        toolBtn("pin", n.pinned ? "Unpin position" : "Pin position", () => { n.pinned = !n.pinned; renderNode(n); }),
+        toolBtn("close", "Remove from canvas", () => { checkpoint(); removeNode(n.id); }))));
+    if (n.expanded) el.append(...memberCompartments(t, n));
+    else {
+      const ext2 = applicableExtensions(t.id).length;
+      el.append(h("div", { class: "ncount", title: "Show members", onclick: () => toggleExpand(n.id) },
+        `${t.members.length} member${t.members.length === 1 ? "" : "s"}` + (ext2 ? ` · ${ext2} extension${ext2 === 1 ? "" : "s"}` : "") + " ▾"));
+    }
+  }
+  if (!n.el) {
+    n.el = el; world.append(el);
+    el.addEventListener("pointerdown", e => nodePointerDown(e, n));
+    el.addEventListener("contextmenu", e => { e.preventDefault(); openNodeMenu(n.id, e); });
+    el.addEventListener("dblclick", e => { if (e.target.closest(".nh")) toggleExpand(n.id); });
+  }
+  place(n);
+  n.w = el.offsetWidth; n.h = el.offsetHeight;
+}
+function toolBtn(icon, title, fn) {
+  return h("button", { title, "aria-label": title, html: ICON[icon], onclick: e => { e.stopPropagation(); fn(e); }, onpointerdown: e => e.stopPropagation() });
+}
+function memberCompartments(t, n) {
+  const groups = [
+    ["Fields", t.members.filter(m => m.kind === "field" || m.kind === "const" || m.kind === "enumValue")],
+    ["Properties & events", t.members.filter(m => m.kind === "property" || m.kind === "indexer" || m.kind === "event")],
+    ["Methods", t.members.filter(m => m.kind === "ctor" || m.kind === "method" || m.kind === "operator")],
+  ];
+  const out = [];
+  for (const [title, ms] of groups) {
+    if (!ms.length) continue;
+    const box = h("div", { class: "comp" }, h("h6", {}, title));
+    const lim = n.showAll ? ms.length : MEMBER_LIMIT;
+    ms.slice(0, lim).forEach(m => box.append(memberRow(m, t, null)));
+    if (ms.length > lim) box.append(h("div", { class: "more", onclick: e => { e.stopPropagation(); n.showAll = true; renderNode(n); drawEdges(); } }, `+ ${ms.length - lim} more`));
+    out.push(box);
+  }
+  const exts = applicableExtensions(t.id).filter(x => x.t.id !== t.id);
+  if (exts.length) {
+    const box = h("div", { class: "comp" }, h("h6", {}, "Extension methods"));
+    const lim = n.showAll ? exts.length : 8;
+    exts.slice(0, lim).forEach(x => box.append(memberRow(x.m, x.t, x)));
+    if (exts.length > lim) box.append(h("div", { class: "more", onclick: e => { e.stopPropagation(); n.showAll = true; renderNode(n); drawEdges(); } }, `+ ${exts.length - lim} more`));
+    out.push(box);
+  }
+  if (!out.length) out.push(h("div", { class: "ncount" }, "No members"));
+  return out;
+}
+function shortSig(m) {
+  if (m.kind === "enumValue") return m.name + (m.value != null ? " = " + m.value : "");
+  if (m.kind === "method" || m.kind === "ctor" || m.kind === "operator") {
+    const p = m.sig.slice(m.sig.indexOf("(") + 1, m.sig.lastIndexOf(")"));
+    const types = splitParams(p).map(x => x.replace(/^this /, "").replace(/\s*=.*$/, "").replace(/\s+\S+$/, "")).join(", ");
+    return `${m.name}(${types})`;
+  }
+  if (m.kind === "indexer") return m.sig.slice(m.sig.indexOf("this["), m.sig.indexOf("]") + 1);
+  return m.name;
+}
+function splitParams(s) { const out = []; let d = 0, cur = ""; for (const c of s) { if ("<([".includes(c)) d++; if (">)]".includes(c)) d--; if (c === "," && d === 0) { out.push(cur.trim()); cur = ""; } else cur += c; } if (cur.trim()) out.push(cur.trim()); return out; }
+function memberRow(m, owner, extInfo) {
+  const cls = ["mr"];
+  if ((m.mods || []).includes("static") && !extInfo) cls.push("static");
+  if ((m.mods || []).includes("abstract")) cls.push("abstract");
+  if (m.obsolete) cls.push("obsm");
+  if (S.selMember === m.id) cls.push("sel");
+  const target = (m.tref || []).find(r => known(r) || IX.ext.has(r));
+  const row = h("div", { class: cls.join(" "), "data-mid": m.id },
+    h("span", { class: "vis" }, VIS[m.vis] || "+"),
+    h("span", { class: "mn" }, shortSig(m)),
+    m.type && m.kind !== "ctor" ? h("span", { class: "mt" }, ": " + m.type) : null,
+    extInfo ? h("span", { class: "from", title: `${owner.full} in ${m.pkg || owner.pkg}` }, owner.pkg === T(S.nodes.has(extInfo.via) ? extInfo.via : extInfo.via)?.pkg ? owner.name : (m.pkg || owner.pkg).split(".").slice(-2).join(".")) : null,
+    m.pkg && !extInfo ? h("span", { class: "from", title: "Contributed by " + m.pkg }, m.pkg.split(".").slice(-1)[0]) : null,
+    target && target !== owner.id && !extInfo ? h("button", { class: "go", title: "Add " + typeLabel(target) + " to the canvas", onclick: e => { e.stopPropagation(); revealType(target, { from: owner.id, select: false }); } }, "→") : null);
+  row.addEventListener("click", e => { e.stopPropagation(); select(owner.id, m.id); });
+  row.addEventListener("pointerdown", e => e.stopPropagation());
+  row.addEventListener("mouseenter", e => { showTip(e, m); hotMember(m); });
+  row.addEventListener("mouseleave", () => { hideTip(); hotMember(null); });
+  return row;
+}
+function toggleExpand(id) {
+  const n = S.nodes.get(id); if (!n) return;
+  checkpoint(); n.expanded = !n.expanded; renderNode(n); settleOverlaps(n); drawEdges();
+}
+
+/* ---------------------------------- tooltip ---------------------------------- */
+let tipEl = null;
+function showTip(e, m) {
+  hideTip();
+  const sum = m.doc?.summary ? sanitize(m.doc.summary) : '<i>No documentation</i>';
+  tipEl = h("div", { class: "tip", html: `<code>${esc(m.sig)}</code><div style="margin-top:4px">${sum}</div>` });
+  document.body.append(tipEl);
+  const r = e.currentTarget.getBoundingClientRect();
+  const tw = tipEl.offsetWidth, th = tipEl.offsetHeight;
+  let x = r.right + 10, y = r.top - 4;
+  if (x + tw > innerWidth - 8) x = Math.max(8, r.left - tw - 10);
+  if (y + th > innerHeight - 8) y = innerHeight - th - 8;
+  tipEl.style.left = x + "px"; tipEl.style.top = y + "px";
+}
+function hideTip() { tipEl?.remove(); tipEl = null; }
+
+/* ---------------------------------- pan / zoom / drag ---------------------------------- */
+function applyView() {
+  world.style.transform = `translate(${S.tx}px,${S.ty}px) scale(${S.scale})`;
+  world.classList.toggle("far", S.scale < 0.5);
+  $("#zLbl").textContent = Math.round(S.scale * 100) + "%";
+  stage.style.backgroundSize = `${20 * S.scale}px ${20 * S.scale}px`;
+  stage.style.backgroundPosition = `${S.tx}px ${S.ty}px`;
+}
+function zoomAt(f, cx, cy) {
+  const ns = Math.min(2.5, Math.max(0.08, S.scale * f));
+  const k = ns / S.scale;
+  S.tx = cx - (cx - S.tx) * k; S.ty = cy - (cy - S.ty) * k; S.scale = ns; applyView();
+}
+function place(n) { n.el.style.left = n.x + "px"; n.el.style.top = n.y + "px"; }
+
+const pointers = new Map(); let pan = null, pinch = null;
+stage.addEventListener("pointerdown", e => {
+  if (e.target.closest(".canvasbar,.legend,.empty div")) return;
+  stage.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 1) { pan = { x: e.clientX, y: e.clientY, tx: S.tx, ty: S.ty, moved: false }; stage.classList.add("panning"); }
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), scale: S.scale, tx: S.tx, ty: S.ty, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
+    pan = null;
+  }
+});
+stage.addEventListener("pointermove", e => {
+  if (!pointers.has(e.pointerId)) return;
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch && pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    const r = stage.getBoundingClientRect();
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    const ns = Math.min(2.5, Math.max(0.08, pinch.scale * d / pinch.d));
+    const cx = pinch.cx - r.left, cy = pinch.cy - r.top, k = ns / pinch.scale;
+    const mx = (a.x + b.x) / 2 - pinch.cx, my = (a.y + b.y) / 2 - pinch.cy;
+    S.scale = ns; S.tx = cx - (cx - pinch.tx) * k + mx; S.ty = cy - (cy - pinch.ty) * k + my; applyView();
+  } else if (pan) {
+    const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
+    if (Math.abs(dx) + Math.abs(dy) > 3) pan.moved = true;
+    S.tx = pan.tx + dx; S.ty = pan.ty + dy; applyView();
+  }
+});
+const endPointer = e => {
+  pointers.delete(e.pointerId);
+  if (pointers.size < 2) pinch = null;
+  if (pointers.size === 0) {
+    if (pan && !pan.moved && e.type === "pointerup" && !e.target.closest(".node")) { /* click on empty canvas */ dimOthers(null); }
+    pan = null; stage.classList.remove("panning");
+  }
+};
+stage.addEventListener("pointerup", endPointer);
+stage.addEventListener("pointercancel", endPointer);
+stage.addEventListener("wheel", e => {
+  e.preventDefault();
+  const r = stage.getBoundingClientRect();
+  if (e.ctrlKey || Math.abs(e.deltaY) >= Math.abs(e.deltaX)) zoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX - r.left, e.clientY - r.top);
+  else { S.tx -= e.deltaX; applyView(); }
+}, { passive: false });
+
+function nodePointerDown(e, n) {
+  if (e.button !== 0 || e.target.closest("button,.mr,.more,.ncount")) return;
+  e.stopPropagation();
+  const start = { x: e.clientX, y: e.clientY, nx: n.x, ny: n.y, moved: false };
+  const move = ev => {
+    const dx = (ev.clientX - start.x) / S.scale, dy = (ev.clientY - start.y) / S.scale;
+    if (!start.moved && Math.abs(dx) + Math.abs(dy) > 3) { start.moved = true; checkpoint(); n.el.style.transition = "none"; }
+    if (start.moved) { n.x = start.nx + dx; n.y = start.ny + dy; place(n); drawEdges(); }
+  };
+  const up = () => {
+    removeEventListener("pointermove", move); removeEventListener("pointerup", up);
+    n.el.style.transition = "";
+    if (start.moved) { n.pinned = true; n.el.classList.add("pinned"); if (S.layout === "pkg") drawHulls(); }
+    else select(n.id, null);
+  };
+  addEventListener("pointermove", move); addEventListener("pointerup", up);
+}
+
+function fit(pad = 50) {
+  const ns = [...S.nodes.values()]; if (!ns.length) return;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const n of ns) { x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x + n.w); y1 = Math.max(y1, n.y + n.h); }
+  const r = stage.getBoundingClientRect();
+  const topPad = $(".canvasbar").offsetHeight + 24;
+  const sc = Math.min(1.25, (r.width - pad * 2) / (x1 - x0 || 1), (r.height - pad - topPad) / (y1 - y0 || 1));
+  S.scale = Math.max(0.08, sc);
+  S.tx = (r.width - (x1 - x0) * S.scale) / 2 - x0 * S.scale;
+  S.ty = topPad + (r.height - topPad - (y1 - y0) * S.scale) / 2 - y0 * S.scale;
+  applyView();
+}
+function centerOn(id) {
+  const n = S.nodes.get(id); if (!n) return;
+  const r = stage.getBoundingClientRect();
+  const sx = n.x * S.scale + S.tx, sy = n.y * S.scale + S.ty;
+  if (sx > 20 && sy > 50 && sx + n.w * S.scale < r.width - 20 && sy + Math.min(n.h, 200) * S.scale < r.height - 20) return;
+  S.tx = r.width / 2 - (n.x + n.w / 2) * S.scale;
+  S.ty = r.height / 2 - (n.y + Math.min(n.h, 300) / 2) * S.scale;
+  applyView();
+}
+
+/* ---------------------------------- edges ---------------------------------- */
+function computeEdges() {
+  const E = []; const vis = S.nodes;
+  for (const id of vis.keys()) {
+    const t = T(id); if (!t) continue;
+    if (t.base && vis.has(t.base)) E.push({ a: id, b: t.base, k: "inh" });
+    for (const i of directIfaces(id)) if (vis.has(i)) E.push({ a: id, b: i, k: t.kind === "interface" ? "inh" : "impl" });
+    if (t.decl && vis.has(t.decl)) E.push({ a: id, b: t.decl, k: "nest" });
+    for (const [r, u] of IX.uses.get(id) || []) {
+      if (!vis.has(r)) continue;
+      if (u.assoc.length) E.push({ a: id, b: r, k: "assoc", label: u.assoc.slice(0, 2).map(m => m.name).join(", ") + (u.assoc.length > 2 ? "…" : ""), members: u.assoc.map(m => m.id) });
+      else if (u.dep.length) E.push({ a: id, b: r, k: "dep", members: u.dep.map(m => m.id) });
+    }
+    // extension classes: owner of extension methods → extended type
+    const extTargets = new Map();
+    for (const m of t.members) if (m.ext && vis.has(m.ext) && m.ext !== id) { const a = extTargets.get(m.ext) || []; a.push(m); extTargets.set(m.ext, a); }
+    for (const [tg, ms] of extTargets) E.push({ a: id, b: tg, k: "ext", label: `extends (${ms.length})`, members: ms.map(m => m.id) });
+  }
+  for (const e of E) { const A = T(e.a), B = T(e.b); e.cross = B ? A?.pkg !== B.pkg : !!(A && IX.ext.get(e.b)?.asm && IX.ext.get(e.b).asm !== A.asm); }
+  return E;
+}
+let curEdges = [];
+function rectOf(n) { return { x: n.x, y: n.y, w: n.w, h: n.h, cx: n.x + n.w / 2, cy: n.y + n.h / 2 }; }
+function clip(r, tx, ty) {
+  const dx = tx - r.cx, dy = ty - r.cy;
+  if (!dx && !dy) return [r.cx, r.cy];
+  const sx = (r.w / 2) / Math.abs(dx || 1e-9), sy = (r.h / 2) / Math.abs(dy || 1e-9), s = Math.min(sx, sy);
+  return [r.cx + dx * s, r.cy + dy * s];
+}
+function drawEdges() {
+  curEdges = computeEdges();
+  let maxX = 0, maxY = 0;
+  for (const n of S.nodes.values()) { maxX = Math.max(maxX, n.x + n.w); maxY = Math.max(maxY, n.y + n.h); }
+  edgesSvg.setAttribute("width", Math.max(10, maxX + 200)); edgesSvg.setAttribute("height", Math.max(10, maxY + 200));
+  const parts = [`<defs>
+    <marker id="mTri" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M1 1L11 6L1 11z" fill="var(--canvas)" stroke="var(--fg-2)" stroke-width="1.4"/></marker>
+    <marker id="mTriI" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M1 1L11 6L1 11z" fill="var(--canvas)" stroke="var(--k-interface)" stroke-width="1.4"/></marker>
+    <marker id="mArr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1L9 5L1 9" fill="none" stroke="var(--fg-3)" stroke-width="1.4"/></marker>
+    <marker id="mArrX" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1L9 5L1 9" fill="none" stroke="var(--k-delegate)" stroke-width="1.4"/></marker>
+    <marker id="mDot" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="10" markerHeight="10" orient="auto" markerUnits="userSpaceOnUse"><circle cx="5" cy="5" r="3.5" fill="var(--canvas)" stroke="var(--fg-3)" stroke-width="1.3"/><path d="M3 5h4M5 3v4" stroke="var(--fg-3)" stroke-width="1.1"/></marker>
+  </defs>`];
+  const marker = { inh: "mTri", impl: "mTriI", assoc: "mArr", dep: "mArr", ext: "mArrX", nest: "mDot" };
+  // fan out multiple edges between the same pair
+  const pairCount = new Map();
+  for (const e of curEdges) {
+    if (!S.edgeKinds[e.k]) continue;
+    const A = S.nodes.get(e.a), B = S.nodes.get(e.b); if (!A || !B) continue;
+    const key = [e.a, e.b].sort().join("|"); const idx = pairCount.get(key) || 0; pairCount.set(key, idx + 1);
+    const ra = rectOf(A), rb = rectOf(B);
+    let d, lx, ly;
+    const vertical = (e.k === "inh" || e.k === "impl") && (ra.y > rb.y + rb.h - 4);
+    const off = idx * 14;
+    if (vertical) {
+      const x1 = Math.max(ra.x + 12, Math.min(ra.x + ra.w - 12, rb.cx + off)), y1 = ra.y;
+      const x2 = Math.max(rb.x + 12, Math.min(rb.x + rb.w - 12, ra.cx + off)), y2 = rb.y + rb.h;
+      const my = (y1 + y2) / 2;
+      d = `M${x1},${y1} C${x1},${my} ${x2},${my} ${x2},${y2}`; lx = (x1 + x2) / 2; ly = my;
+    } else {
+      const [x1, y1] = clip(ra, rb.cx, rb.cy), [x2, y2] = clip(rb, ra.cx, ra.cy);
+      const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, len = Math.hypot(x2 - x1, y2 - y1) || 1;
+      const bend = idx ? (idx % 2 ? 1 : -1) * Math.ceil(idx / 2) * 28 : 0;
+      const nx = -(y2 - y1) / len * bend, ny = (x2 - x1) / len * bend;
+      d = bend ? `M${x1},${y1} Q${mx + nx},${my + ny} ${x2},${y2}` : `M${x1},${y1} L${x2},${y2}`;
+      lx = mx + nx / 2; ly = my + ny / 2;
+    }
+    const faded = S.crossOnly && !e.cross ? " faded" : "";
+    const dim = hotId && e.a !== hotId && e.b !== hotId ? " faded" : "";
+    e.i = parts.length;
+    parts.push(`<path class="edge ${e.k}${e.cross && S.crossOnly ? " cross" : ""}${faded}${dim}" data-e="${curEdges.indexOf(e)}" d="${d}" marker-end="url(#${marker[e.k]})"/>`);
+    if (e.label) parts.push(`<text class="elabel${faded}${dim}" x="${lx}" y="${ly - 4}" text-anchor="middle">${esc(e.label)}</text>`);
+  }
+  edgesSvg.innerHTML = parts.join("");
+  if (S.layout === "pkg") drawHulls(); else hullsEl.innerHTML = "";
+}
+let hotId = null;
+function dimOthers(id) {
+  hotId = id;
+  const keep = new Set(id ? [id] : []);
+  if (id) for (const e of curEdges) if (S.edgeKinds[e.k] && (e.a === id || e.b === id)) { keep.add(e.a); keep.add(e.b); }
+  for (const n of S.nodes.values()) n.el.classList.toggle("dim", !!id && !keep.has(n.id));
+  drawEdges();
+}
+function hotMember(m) {
+  $$(".edge.hot", edgesSvg).forEach(p => p.classList.remove("hot"));
+  if (!m) return;
+  curEdges.forEach((e, i) => { if (e.members && e.members.includes(m.id)) $(`path[data-e="${i}"]`, edgesSvg)?.classList.add("hot"); });
+}
+function drawHulls() {
+  hullsEl.innerHTML = "";
+  const groups = new Map();
+  for (const n of S.nodes.values()) { const p = T(n.id)?.pkg || "(external types)"; (groups.get(p) || groups.set(p, []).get(p)).push(n); }
+  for (const [p, ns] of groups) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const n of ns) { x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x + n.w); y1 = Math.max(y1, n.y + n.h); }
+    const pk = IX.pkgs.get(p);
+    hullsEl.append(h("div", { class: "hull", style: `left:${x0 - 22}px;top:${y0 - 26}px;width:${x1 - x0 + 44}px;height:${y1 - y0 + 48}px;--hc:${IX.pkgColor.get(p) || "#888"}` },
+      h("b", {}, h("span", { class: "swatch", style: `background:${IX.pkgColor.get(p) || "transparent"}` }), p, pk?.version ? h("span", { class: "small" }, pk.version) : null)));
+  }
+}
+
+/* ---------------------------------- layout ---------------------------------- */
+function measureAll() { for (const n of S.nodes.values()) { n.w = n.el.offsetWidth; n.h = n.el.offsetHeight; } }
+
+/** Layered (Sugiyama-style) layout: hierarchy edges set ranks, all edges inform ordering. */
+function layered(nodes, edges, opts = {}) {
+  const ids = nodes.map(n => n.id), set = new Set(ids);
+  const up = new Map(ids.map(i => [i, []]));     // child -> parents (hierarchy)
+  const nbr = new Map(ids.map(i => [i, new Set()]));
+  for (const e of edges) {
+    if (!set.has(e.a) || !set.has(e.b) || e.a === e.b) continue;
+    if (e.k === "inh" || e.k === "impl" || e.k === "nest") up.get(e.a).push(e.b);
+    nbr.get(e.a).add(e.b); nbr.get(e.b).add(e.a);
+  }
+  // rank = longest path from roots (parents above children)
+  const rank = new Map(), visiting = new Set();
+  const rk = id => {
+    if (rank.has(id)) return rank.get(id);
+    if (visiting.has(id)) return 0;
+    visiting.add(id);
+    let r = 0; for (const p of up.get(id)) r = Math.max(r, rk(p) + 1);
+    visiting.delete(id); rank.set(id, r); return r;
+  };
+  ids.forEach(rk);
+  // pull non-hierarchy satellites next to their partner: rank of a node with no hierarchy = partner's rank + 1
+  const hasHier = new Set(); for (const [c, ps] of up) if (ps.length) { hasHier.add(c); ps.forEach(p => hasHier.add(p)); }
+  for (const id of ids) if (!hasHier.has(id)) {
+    const ps = [...nbr.get(id)].filter(x => hasHier.has(x));
+    if (ps.length) rank.set(id, Math.min(...ps.map(p => rank.get(p))));
+  }
+  const maxR = Math.max(0, ...rank.values());
+  let layers = Array.from({ length: maxR + 1 }, () => []);
+  for (const id of ids) layers[rank.get(id)].push(id);
+  // break very wide layers into rows so the diagram stays readable
+  const W = opts.maxRowWidth || 1800;
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  // ordering: barycenter sweeps
+  const pos = new Map(); layers.forEach(L => L.forEach((id, i) => pos.set(id, i)));
+  for (let it = 0; it < 6; it++) {
+    const seq = it % 2 ? [...layers].reverse() : layers;
+    for (const L of seq) {
+      const bc = new Map(L.map(id => { const ns = [...nbr.get(id)]; return [id, ns.length ? ns.reduce((s, x) => s + pos.get(x), 0) / ns.length : pos.get(id)]; }));
+      L.sort((a, b) => bc.get(a) - bc.get(b));
+      L.forEach((id, i) => pos.set(id, i));
+    }
+  }
+  const rows = [];
+  for (const L of layers) {
+    let row = [], w = 0;
+    for (const id of L) { const nw = byId.get(id).w + 40; if (row.length && w + nw > W) { rows.push(row); row = []; w = 0; } row.push(id); w += nw; }
+    if (row.length) rows.push(row);
+  }
+  // coordinates
+  let y = 0; const res = new Map(); let totalW = 0;
+  const rowW = rows.map(r => r.reduce((s, id) => s + byId.get(id).w, 0) + (r.length - 1) * 40);
+  const maxW = Math.max(0, ...rowW);
+  rows.forEach((r, ri) => {
+    let x = (maxW - rowW[ri]) / 2; let rh = 0;
+    for (const id of r) { const n = byId.get(id); res.set(id, { x, y }); x += n.w + 40; rh = Math.max(rh, n.h); }
+    y += rh + 70; totalW = Math.max(totalW, x);
+  });
+  return { pos: res, w: maxW, h: y - 70 };
+}
+function layout(animate = true) {
+  measureAll();
+  const all = [...S.nodes.values()];
+  const free = all.filter(n => !n.pinned);
+  if (!free.length) { drawEdges(); return; }
+  const edges = computeEdges().filter(e => S.edgeKinds[e.k] || e.k === "inh" || e.k === "impl");
+  if (S.layout === "pkg") {
+    const groups = new Map();
+    for (const n of free) { const p = T(n.id)?.pkg || "~external"; (groups.get(p) || groups.set(p, []).get(p)).push(n); }
+    // order packages by dependency depth so base packages sit to the left
+    const order = [...groups.keys()].sort((a, b) => (IX.pkgs.get(b)?.depth ?? 99) - (IX.pkgs.get(a)?.depth ?? 99) || a.localeCompare(b));
+    let x = 0, y = 0, rowH = 0; const maxRow = 3400;
+    for (const p of order) {
+      const L = layered(groups.get(p), edges, { maxRowWidth: 1100 });
+      if (x > 0 && x + L.w > maxRow) { x = 0; y += rowH + 110; rowH = 0; }
+      for (const n of groups.get(p)) { const q = L.pos.get(n.id); n.x = x + q.x; n.y = y + q.y; }
+      x += L.w + 120; rowH = Math.max(rowH, L.h);
+    }
+  } else {
+    // disconnected clusters are laid out separately and packed left-to-right
+    const L = layered(free, edges, { maxRowWidth: Math.max(1400, Math.sqrt(free.length) * 380) });
+    for (const n of free) { const q = L.pos.get(n.id); n.x = q.x; n.y = q.y; }
+  }
+  for (const n of all) { if (!animate) n.el.style.transition = "none"; place(n); n.fresh = false; }
+  if (!animate) requestAnimationFrame(() => all.forEach(n => n.el.style.transition = ""));
+  drawEdges();
+  if (animate) setTimeout(drawEdges, 380);
+}
+/** after a node grows (members shown), nudge nodes below it so nothing overlaps */
+function settleOverlaps(n) {
+  measureAll();
+  for (const o of S.nodes.values()) {
+    if (o === n || o.pinned) continue;
+    const overlapX = o.x < n.x + n.w + 20 && o.x + o.w + 20 > n.x;
+    if (overlapX && o.y >= n.y && o.y < n.y + n.h + 30) {
+      const dy = n.y + n.h + 40 - o.y;
+      for (const p of S.nodes.values()) if (p !== n && !p.pinned && p.y >= o.y - 1) { p.y += dy; place(p); }
+    }
+  }
+}
+/** place newly added nodes near a reference node, then run layout */
+function addAndLayout(ids, from) {
+  const before = S.nodes.size;
+  const fn = from && S.nodes.get(from);
+  for (const id of ids) { const n = addNode(id, { silent: true, x: fn?.x ?? 0, y: fn?.y ?? 0 }); }
+  updateEmpty();
+  if (S.nodes.size > 140 && before <= 140) toast(`${S.nodes.size} types on the canvas — use Focus or By package to keep it readable`);
+  layout();
+}
+
+/* ---------------------------------- canvas actions ---------------------------------- */
+function revealType(id, opt = {}) {
+  if (!known(id) && !IX.ext.has(id)) { toast("That type is not part of the analyzed packages"); return; }
+  if (!S.nodes.has(id)) { checkpoint(); addAndLayout([id], opt.from); }
+  if (opt.select !== false) select(id, opt.member || null);
+  setTimeout(() => { if (S.scale < 0.7) { const r = stage.getBoundingClientRect(); zoomAt(0.8 / S.scale, r.width / 2, r.height / 2); } centerOn(id); }, 400);
+}
+function relations(id) {
+  const t = T(id);
+  const R = {};
+  R.base = t?.base ? [t.base] : [];
+  R.chain = baseChain(id);
+  R.ifaces = directIfaces(id);
+  R.allIfaces = t ? allInterfaces(id) : [];
+  R.derived = IX.derived.get(id) || [];
+  R.implementers = IX.implementers.get(id) || [];
+  R.descendants = [...descendants(id)];
+  R.uses = t ? [...(IX.uses.get(id) || new Map()).entries()].filter(([, u]) => u.assoc.length).map(([r]) => r).filter(r => known(r) || IX.ext.has(r)) : [];
+  R.depends = t ? [...(IX.uses.get(id) || new Map()).entries()].filter(([, u]) => !u.assoc.length).map(([r]) => r).filter(r => known(r) || IX.ext.has(r)) : [];
+  R.usedBy = (IX.usedBy.get(id) || []).map(x => x.t.id);
+  R.extensions = [...new Set((IX.extOf.get(id) || []).map(x => x.t.id))];
+  R.nested = IX.nested.get(id) || [];
+  R.declaring = t?.decl ? [t.decl] : [];
+  return R;
+}
+function openNeighborMenu(id, e) {
+  const R = relations(id);
+  const item = (label, ids, extra) => {
+    const missing = ids.filter(x => !S.nodes.has(x));
+    return { label, count: ids.length ? `${missing.length}/${ids.length}` : "0", disabled: !missing.length, fn: () => { checkpoint(); addAndLayout(missing, id); if (extra) extra(); } };
+  };
+  showMenu(e, [
+    { head: "Generalization" },
+    item("Base type", R.base), item("Full base-class chain", R.chain), item(T(id)?.kind === "interface" ? "Base interfaces" : "Implemented interfaces", R.ifaces), item("All interfaces (incl. inherited)", R.allIfaces),
+    { head: "Specialization" },
+    item("Derived types", R.derived), item("Implementers", R.implementers), item("Whole descendant tree", R.descendants),
+    { head: "Associations" },
+    item("Types it holds (properties, fields)", R.uses), item("Types its methods use", R.depends), item("Types that reference it", R.usedBy),
+    item("Classes extending it (extension methods)", R.extensions),
+    item("Nested types", R.nested), item("Declaring type", R.declaring),
+    { sep: true },
+    { label: "Everything above", count: "", fn: () => { checkpoint(); const all = new Set(Object.entries(R).filter(([k]) => k !== "descendants" && k !== "chain" && k !== "depends" && k !== "allIfaces").flatMap(([, v]) => v)); addAndLayout([...all].filter(x => !S.nodes.has(x)), id); } },
+  ]);
+}
+function openNodeMenu(id, e) {
+  const n = S.nodes.get(id); const t = T(id);
+  showMenu(e, [
+    { label: n.expanded ? "Collapse members" : "Show members", fn: () => toggleExpand(id), disabled: !t },
+    { label: "Add related types…", fn: () => openNeighborMenu(id, e) },
+    { label: "Focus on this type", fn: () => focusOn(id), disabled: !t },
+    { label: "Show complete hierarchy (ancestors and descendants)", fn: () => { checkpoint(); addAndLayout([...baseChain(id), ...allInterfaces(id), ...descendants(id)].filter(x => !S.nodes.has(x)), id); }, disabled: !t },
+    { label: "Highlight its relationships", fn: () => dimOthers(hotId === id ? null : id) },
+    { sep: true },
+    { label: n.pinned ? "Unpin position" : "Pin position", fn: () => { n.pinned = !n.pinned; renderNode(n); } },
+    { label: "Remove from canvas", fn: () => { checkpoint(); removeNode(id); } },
+    { label: "Remove everything else", fn: () => { checkpoint(); for (const k of [...S.nodes.keys()]) if (k !== id) removeNode(k, true); drawEdges(); fit(); } },
+  ]);
+}
+function focusOn(id, depth = 1) {
+  checkpoint();
+  const keep = new Set([id]); let frontier = [id];
+  for (let d = 0; d < depth; d++) {
+    const next = [];
+    for (const f of frontier) {
+      const R = relations(f);
+      for (const x of [...R.base, ...R.ifaces, ...R.derived, ...R.implementers, ...R.uses, ...R.extensions, ...R.declaring, ...R.nested]) if (!keep.has(x)) { keep.add(x); next.push(x); }
+    }
+    frontier = next;
+  }
+  for (const k of [...S.nodes.keys()]) if (!keep.has(k)) removeNode(k, true);
+  for (const k of keep) addNode(k, { silent: true });
+  const n = S.nodes.get(id); if (n && !n.expanded && T(id)) { n.expanded = true; renderNode(n); }
+  for (const nn of S.nodes.values()) nn.pinned = false, nn.el.classList.remove("pinned");
+  updateEmpty(); layout(); select(id, null); setTimeout(() => fit(), 420);
+}
+
+/* ---------------------------------- menu ---------------------------------- */
+let menuEl = null;
+function showMenu(e, items) {
+  closeMenu();
+  menuEl = h("div", { class: "menu", role: "menu" });
+  for (const it of items) {
+    if (it.sep) menuEl.append(h("hr"));
+    else if (it.head) menuEl.append(h("div", { class: "mh" }, it.head));
+    else menuEl.append(h("button", { role: "menuitem", disabled: it.disabled, onclick: () => { closeMenu(); it.fn(); } }, h("span", {}, it.label), h("span", {}, it.count ?? "")));
+  }
+  document.body.append(menuEl);
+  const x = Math.min(e.clientX, innerWidth - menuEl.offsetWidth - 8), y = Math.min(e.clientY, innerHeight - menuEl.offsetHeight - 8);
+  menuEl.style.left = Math.max(8, x) + "px"; menuEl.style.top = Math.max(8, y) + "px";
+  setTimeout(() => addEventListener("pointerdown", outside), 0);
+}
+function outside(e) { if (menuEl && !menuEl.contains(e.target)) closeMenu(); }
+function closeMenu() { menuEl?.remove(); menuEl = null; removeEventListener("pointerdown", outside); }
+
+/* ---------------------------------- selection + inspector ---------------------------------- */
+const navBack = [], navFwd = [];
+function select(id, memberId, fromNav) {
+  if (!fromNav && (S.sel !== id || S.selMember !== memberId) && S.sel) { navBack.push([S.sel, S.selMember]); navFwd.length = 0; }
+  S.sel = id; S.selMember = memberId;
+  for (const n of S.nodes.values()) n.el.classList.toggle("sel", n.id === id);
+  $$(".mr.sel").forEach(r => r.classList.remove("sel"));
+  if (memberId) $$(`.mr[data-mid="${CSS.escape(memberId)}"]`).forEach(r => r.classList.add("sel"));
+  $$("#leftBody .row.sel").forEach(r => r.classList.remove("sel"));
+  $$(`#leftBody .row[data-id="${CSS.escape(id || "")}"]`).forEach(r => r.classList.add("sel"));
+  markExplored(id);
+  renderInspector();
+  if (innerWidth <= 900 && !fromNav) $("#right").classList.add("open");
+}
+let memberFilter = { q: "", inherited: false, extensions: true };
+
+function docHTML(html) { return sanitize(html || ""); }
+function sanitize(html) {
+  const tpl = document.createElement("template"); tpl.innerHTML = html;
+  const allowed = new Set(["P", "CODE", "PRE", "A", "UL", "OL", "LI", "B", "I", "BR", "TABLE", "TR", "TD", "TH", "TBODY", "THEAD"]);
+  const walk = el => {
+    for (const c of [...el.childNodes]) {
+      if (c.nodeType === 1) {
+        if (!allowed.has(c.tagName)) { c.replaceWith(...c.childNodes); continue; }
+        for (const a of [...c.attributes]) {
+          const ok = (c.tagName === "A" && (a.name === "data-cref" || (a.name === "href" && /^https?:/i.test(a.value)))) || (c.tagName === "CODE" && a.name === "class");
+          if (!ok) c.removeAttribute(a.name);
+        }
+        if (c.tagName === "A") {
+          const cref = c.getAttribute("data-cref");
+          if (cref) {
+            const target = cref.startsWith("T:") ? cref : (IX.members.get(cref) ? cref : null);
+            if (!(target && (known(target) || IX.members.has(target)))) { c.classList.add("ext"); c.title = cref; }
+          } else if (c.hasAttribute("href")) { c.target = "_blank"; c.rel = "noopener"; }
+        }
+        walk(c);
+      } else if (c.nodeType !== 3) c.remove();
+    }
+  };
+  walk(tpl.content);
+  const d = document.createElement("div"); d.append(tpl.content); return d.innerHTML;
+}
+document.addEventListener("click", e => {
+  const a = e.target.closest("a[data-cref]"); if (!a) return;
+  e.preventDefault();
+  const cref = a.getAttribute("data-cref");
+  if (cref.startsWith("T:") && known(cref)) return revealType(cref);
+  const mm = IX.members.get(cref); if (mm) return revealType(mm.t.id, { member: cref });
+  // member of an unknown overload: try owner type
+  const owner = "T:" + cref.slice(2).replace(/\(.*$/, "").replace(/\.[^.]+$/, "");
+  if (known(owner)) return revealType(owner);
+});
+
+function linkType(id, text) {
+  if (known(id)) return h("a", { class: "lnk", onclick: () => revealType(id) }, text ?? typeLabel(id));
+  if (IX.ext.has(id)) return h("span", { class: "ext", title: `${IX.ext.get(id).ns}.${IX.ext.get(id).name} — not analyzed (${IX.ext.get(id).asm || "external"})` }, text ?? typeLabel(id));
+  return h("span", { class: "ext" }, text ?? typeLabel(id));
+}
+function typeLi(id, note) {
+  const t = T(id);
+  return h("div", { class: "li" }, h("span", { class: "k " + (t ? kindCls(t.kind) : "k-external") }, t ? KIND_LETTER[t.kind] : "·"), linkType(id),
+    h("span", { class: "p" }, note ?? (t ? t.pkg : (IX.ext.get(id)?.asm || ""))));
+}
+function sigWithLinks(t) {
+  // link base type and interface names inside the declaration
+  const box = h("div", { class: "sig" });
+  let s = t.sig; const ids = [t.base, ...(t.ifaces || [])].filter(Boolean);
+  const html = esc(s).replace(/\b([A-Z][A-Za-z0-9_]*)(?=&lt;|\b)/g, (m, name) => {
+    const id = ids.find(i => typeLabel(i).split("<")[0] === name);
+    return id && known(id) ? `<a data-cref="${esc(id)}">${name}</a>` : m;
+  });
+  box.innerHTML = html; return box;
+}
+
+function renderInspector() {
+  const body = $("#rightBody"); body.innerHTML = "";
+  const id = S.sel;
+  if (!id) { body.append(packageOverview()); return; }
+  const t = T(id);
+  const wrap = h("div", { class: "insp" });
+  const nav = h("div", { class: "navbtns" },
+    h("button", { title: "Back", disabled: !navBack.length, onclick: () => { navFwd.push([S.sel, S.selMember]); const [a, b] = navBack.pop(); revealSel(a, b); } }, "‹"),
+    h("button", { title: "Forward", disabled: !navFwd.length, onclick: () => { navBack.push([S.sel, S.selMember]); const [a, b] = navFwd.pop(); revealSel(a, b); } }, "›"));
+  if (!t) {
+    const e = IX.ext.get(id);
+    wrap.append(h("div", { class: "ihead" }, h("div", { class: "crumbs" }, h("span", { class: "chip" }, "external"), nav), h("h1", {}, e?.name || id), h("div", { class: "small" }, `${e?.ns || ""} · ${e?.asm || "assembly not analyzed"}`)),
+      h("p", { class: "nodoc" }, "This type is referenced by the model but lives in a package or framework assembly that was not analyzed. Re-run numodel with that package as an input (or --include-system) to explore it."));
+    const users = IX.usedBy.get(id) || [], impl = [...(IX.implementers.get(id) || []), ...(IX.derived.get(id) || [])], exts = IX.extOf.get(id) || [];
+    if (impl.length) wrap.append(section("Derived / implementing types", impl.length, h("div", { class: "chain" }, impl.map(x => typeLi(x)))));
+    if (users.length) wrap.append(section("Referenced by", users.length, h("div", { class: "chain" }, users.slice(0, 60).map(x => typeLi(x.t.id)))));
+    if (exts.length) wrap.append(section("Extension methods for it", exts.length, h("div", { class: "chain" }, [...new Set(exts.map(x => x.t.id))].map(x => typeLi(x)))));
+    body.append(wrap); return;
+  }
+  const head = h("div", { class: "ihead" },
+    h("div", { class: "crumbs" }, h("span", { class: "k " + kindCls(t.kind) }, KIND_LETTER[t.kind]), t.kind, ...(t.mods || []).map(m => h("span", { class: "chip" }, m)), nav),
+    h("h1", {}, t.full),
+    h("div", { class: "where" },
+      h("span", { class: "small mono" }, t.ns),
+      h("span", { class: "chip", style: `box-shadow:inset 3px 0 ${pkgColor(t.pkg)}` }, t.pkg),
+      t.asm !== t.pkg ? h("span", { class: "small" }, t.asm + ".dll") : null));
+  wrap.append(head);
+  if (t.parts) wrap.append(h("div", { class: "obs", style: "background:var(--accent-soft);color:var(--fg)" }, `This type is split across ${t.parts.length} packages: `, ...t.parts.flatMap((p, i) => [i ? ", " : "", h("b", {}, p.pkg)]), ". Members are tagged with the package that contributes them."));
+  if (t.obsolete) wrap.append(h("div", { class: "obs" }, "Obsolete: " + t.obsolete));
+  wrap.append(sigWithLinks(t));
+  if (t.src) wrap.append(srcLinks(t.src));
+  wrap.append(docBlock(t.doc, true));
+  if (t.comment) wrap.append(h("div", { class: "cmt", title: "Comment written above the declaration in the source" }, t.comment));
+  if (t.attrs) wrap.append(h("div", { class: "small" }, "Attributes: ", t.attrs.map(a => `[${a}]`).join(" ")));
+  if (t.patterns) wrap.append(section("Design patterns", t.patterns.length, ...t.patterns.map(p => patternCard(p, t)),
+    h("div", { class: "small" }, "Detected from the structure of the code (inheritance, constructor parameters, field types, method names and signatures). Medium confidence means a naming convention was needed too.")));
+
+  // relationships
+  const chain = baseChain(id);
+  if (chain.length) wrap.append(section("Inherits from", chain.length, h("div", { class: "chain" }, chain.map(x => typeLi(x)))));
+  const ifs = allInterfaces(id);
+  const direct = new Set(directIfaces(id));
+  const via = x => {
+    if (direct.has(x)) return undefined;
+    const from = directIfaces(id).find(d => d !== x && allInterfaces(d).includes(x)) || chain.find(b => allInterfaces(b).includes(x));
+    return from ? "via " + typeLabel(from) : "inherited";
+  };
+  if (ifs.length) wrap.append(section(t.kind === "interface" ? "Extends" : "Implements", ifs.length, h("div", { class: "chain" }, ifs.map(x => typeLi(x, via(x))))));
+  const der = [...(IX.derived.get(id) || []), ...(IX.implementers.get(id) || [])];
+  if (der.length) wrap.append(section(t.kind === "interface" ? "Implemented by" : "Derived types", der.length, h("div", { class: "chain" }, der.map(x => typeLi(x)))));
+  const nested = IX.nested.get(id) || [];
+  if (nested.length) wrap.append(section("Nested types", nested.length, h("div", { class: "chain" }, nested.map(x => typeLi(x)))));
+  const usedBy = (IX.usedBy.get(id) || []);
+  if (usedBy.length) {
+    const cross = usedBy.filter(x => x.t.pkg !== t.pkg).length;
+    wrap.append(section("Referenced by", usedBy.length + (cross ? ` · ${cross} from other packages` : ""), h("div", { class: "chain" }, usedBy.slice(0, 40).map(x => typeLi(x.t.id))), usedBy.length > 40 ? h("div", { class: "small" }, `…and ${usedBy.length - 40} more (use “Add related types” on the canvas)`) : null));
+  }
+
+  // members
+  wrap.append(memberSection(t));
+  body.append(wrap);
+  body.scrollTop = 0;
+  if (S.selMember) {
+    const el = $(`.mi[data-mid="${CSS.escape(S.selMember)}"]`, body);
+    if (el) { el.classList.add("open"); renderMemberBody(el); setTimeout(() => el.scrollIntoView({ block: "center" }), 0); }
+  }
+}
+function srcLinks(list) {
+  const root = M.options?.sourceRoot;
+  const box = h("div", { class: "small" }, list.length > 1 ? `Declared in ${list.length} files (partial): ` : "Declared in ");
+  list.forEach((loc, i) => {
+    const m = /^(.*):(\d+)$/.exec(loc); const file = m ? m[1] : loc;
+    const isAbs = /^([A-Za-z]:|\/)/.test(file);
+    const abs = m && !file.startsWith("(generated)") ? (isAbs ? file : root ? root.replace(/\\/g, "/").replace(/\/$/, "") + "/" + file : null) : null;
+    box.append(i ? ", " : "", abs ? h("a", { class: "lnk srcl", href: "vscode://file/" + encodeURI(abs) + ":" + m[2], title: "Open in VS Code: " + abs }, loc) : h("span", { class: "srcl" }, loc));
+  });
+  return box;
+}
+function patternCard(p, t) {
+  const ids = [t.id, ...(p.with || [])].filter(x => known(x) || IX.ext.has(x));
+  return h("div", { class: "pat" },
+    h("div", {}, h("span", { class: "pn" }, p.name), " ", h("span", { class: "pr" }, "· " + p.role), " ", h("span", { class: "chip" }, p.family), " ", h("span", { class: "chip conf-" + p.conf, title: p.conf === "high" ? "The structure alone is characteristic" : "Structure plus a naming convention" }, p.conf)),
+    h("div", { class: "why" }, p.why),
+    p.with?.length ? h("div", { class: "chain" }, p.with.slice(0, 12).map(x => typeLi(x))) : null,
+    ids.length > 1 ? h("button", { class: "btn ghost sm", onclick: () => { checkpoint(); addAndLayout(ids.filter(x => !S.nodes.has(x)), t.id); setTimeout(fit, 450); } }, "Show participants on the canvas") : null);
+}
+/** the base-class member this one overrides, and the interface members it implements (matched by name and arity) */
+function memberLinks(m, owner) {
+  if (!["method", "property", "indexer", "event"].includes(m.kind)) return [];
+  const arity = id => id.includes("(") ? id.split(",").length : 0;
+  const plain = m.name.includes(".") ? m.name.slice(m.name.lastIndexOf(".") + 1) : m.name;
+  const same = x => x.kind === m.kind && (x.name === plain || x.name.split("<")[0] === plain.split("<")[0]) && arity(x.id) === arity(m.id);
+  const out = [];
+  if ((m.mods || []).includes("override")) for (const b of baseChain(owner.id)) { const bm = T(b)?.members.find(same); if (bm) { out.push(["Overrides", b, bm]); break; } }
+  const explicitIface = m.name.includes(".") ? m.name.slice(0, m.name.lastIndexOf(".")) : null;
+  if (owner.kind !== "interface") for (const i of allInterfaces(owner.id)) {
+    if (explicitIface && !typeLabel(i).startsWith(explicitIface.split(".").pop().split("<")[0])) continue;
+    const im = T(i)?.members.find(same); if (im) out.push(["Implements", i, im]);
+  }
+  return out;
+}
+function revealSel(a, b) { if (!S.nodes.has(a)) revealType(a, { member: b, select: false }); select(a, b, true); centerOn(a); }
+function section(title, count, ...kids) { return h("div", { class: "sec" }, h("h3", {}, title, count != null ? h("span", { class: "c" }, String(count)) : null), ...kids); }
+function docBlock(doc, isType) {
+  if (!doc || (!doc.summary && !doc.remarks && !doc.params && !doc.typeparams && !doc.example && !doc.seealso && !doc.extra)) return h("div", { class: "nodoc" }, "No XML documentation for this " + (isType ? "type" : "member") + ".");
+  const box = h("div", { class: "doc" });
+  if (doc.summary) box.append(h("div", { html: docHTML(doc.summary) }));
+  if (doc.remarks) box.append(h("div", { class: "lab", style: "margin-top:8px" }, "Remarks"), h("div", { html: docHTML(doc.remarks) }));
+  if (doc.example) box.append(h("div", { class: "lab", style: "margin-top:8px" }, "Example"), h("div", { html: docHTML(doc.example) }));
+  if (doc.params) box.append(h("div", { class: "lab", style: "margin-top:8px" }, "Parameters"), kvList(doc.params));
+  if (doc.typeparams) box.append(h("div", { class: "lab", style: "margin-top:8px" }, "Type parameters"), kvList(doc.typeparams));
+  if (doc.extra) for (const [k, v] of Object.entries(doc.extra)) box.append(h("div", { class: "lab", style: "margin-top:8px" }, k), h("div", { html: docHTML(v) }));
+  if (doc.inherited) box.append(h("div", { class: "small", style: "margin-top:6px" }, "Documentation inherited from ", h("a", { "data-cref": doc.inherited }, doc.inherited.slice(2).replace(/\(.*/, ""))));
+  if (doc.seealso) box.append(h("div", { class: "small", style: "margin-top:6px", html: "See also: " + doc.seealso.map(s => s.cref ? `<a data-cref="${esc(s.cref)}">${sanitize(s.text)}</a>` : sanitize(s.text)).join(", ") }));
+  return box;
+}
+function kvList(obj) { const dl = h("dl", { class: "kv" }); for (const [k, v] of Object.entries(obj)) dl.append(h("dt", {}, k), h("dd", { class: "doc", html: docHTML(v) })); return dl; }
+
+function memberSection(t) {
+  const sec = h("div", { class: "sec" });
+  const listEl = h("div", { class: "mlist" });
+  const q = h("input", { type: "search", id: "mq", placeholder: "Filter members", value: memberFilter.q, oninput: e => { memberFilter.q = e.target.value; fill(); } });
+  const togInh = h("label", { class: "tog" }, h("input", { type: "checkbox", id: "mInh", checked: memberFilter.inherited, onchange: e => { memberFilter.inherited = e.target.checked; fill(); } }), "Inherited");
+  const togExt = h("label", { class: "tog" }, h("input", { type: "checkbox", id: "mExt", checked: memberFilter.extensions, onchange: e => { memberFilter.extensions = e.target.checked; fill(); } }), "Extensions");
+  const title = h("h3", {}, "Members");
+  sec.append(title, h("div", { class: "mfilter" }, q, togInh, togExt), listEl);
+  function fill() {
+    listEl.innerHTML = "";
+    const rows = t.members.map(m => ({ m, owner: t, src: m.pkg ? m.pkg : null }));
+    if (memberFilter.inherited) {
+      const seen = new Set(t.members.map(m => m.name + "|" + m.kind));
+      const sources = t.kind === "interface" ? allInterfaces(t.id) : baseChain(t.id);
+      for (const b of sources) { const bt = T(b); if (!bt) continue; for (const m of bt.members) { if (m.kind === "ctor" || (m.mods || []).includes("static")) continue; const k = m.name + "|" + m.kind; if (seen.has(k)) continue; seen.add(k); rows.push({ m, owner: bt, inherited: true }); } }
+    }
+    if (memberFilter.extensions) for (const x of applicableExtensions(t.id)) if (x.t.id !== t.id) rows.push({ m: x.m, owner: x.t, ext: x });
+    const ql = memberFilter.q.toLowerCase();
+    const shown = ql ? rows.filter(r => r.m.name.toLowerCase().includes(ql) || r.m.sig.toLowerCase().includes(ql)) : rows;
+    title.replaceChildren("Members", h("span", { class: "c" }, `${shown.length}${shown.length !== rows.length ? " of " + rows.length : ""}`));
+    const groups = [["Values", r => r.m.kind === "enumValue"], ["Constants & fields", r => !r.ext && (r.m.kind === "const" || r.m.kind === "field")], ["Constructors", r => r.m.kind === "ctor"], ["Properties", r => !r.ext && (r.m.kind === "property" || r.m.kind === "indexer")], ["Events", r => r.m.kind === "event"], ["Methods", r => !r.ext && r.m.kind === "method"], ["Operators", r => r.m.kind === "operator"], ["Extension methods", r => !!r.ext]];
+    for (const [g, pred] of groups) {
+      const items = shown.filter(pred); if (!items.length) continue;
+      listEl.append(h("div", { class: "mgroup" }, `${g} · ${items.length}`));
+      for (const r of items) listEl.append(memberItem(r, t));
+    }
+    if (!shown.length) listEl.append(h("div", { class: "nodoc" }, "No members match."));
+  }
+  fill();
+  return sec;
+}
+function memberItem(r, t) {
+  const m = r.m;
+  let src = null;
+  if (r.inherited) src = h("span", { class: "src", title: "Inherited" }, "from " + r.owner.name);
+  else if (r.ext) src = h("span", { class: "src" + (r.owner.pkg !== t.pkg ? " cross" : ""), title: `${r.owner.full} · ${r.m.pkg || r.owner.pkg}` + (r.ext.via !== t.id ? ` · applies via ${typeLabel(r.ext.via)}` : "") }, r.owner.name + (r.owner.pkg !== t.pkg ? " · " + (r.m.pkg || r.owner.pkg).split(".").slice(-1)[0] : ""));
+  else if (r.src) src = h("span", { class: "src cross", title: "Contributed by " + r.src }, r.src.split(".").slice(-1)[0]);
+  const el = h("div", { class: "mi", "data-mid": m.id },
+    h("div", { class: "mhd", onclick: () => { el.classList.toggle("open"); if (el.classList.contains("open")) { renderMemberBody(el); S.selMember = m.id; $$(".mr.sel").forEach(x => x.classList.remove("sel")); $$(`.mr[data-mid="${CSS.escape(m.id)}"]`).forEach(x => x.classList.add("sel")); } } },
+      h("span", { class: "vis" }, VIS[m.vis] || "+"),
+      h("span", { class: "t" }, shortSig(m), m.type && m.kind !== "ctor" ? h("span", { class: "ty" }, " : " + m.type) : null),
+      src));
+  el._r = r;
+  if (m.doc?.summary) el.append(h("div", { class: "sum", html: docHTML(m.doc.summary) }));
+  return el;
+}
+function renderMemberBody(el) {
+  if (el.querySelector(".mbody")) return;
+  const { m, owner } = el._r;
+  const b = h("div", { class: "mbody" });
+  b.append(h("div", { class: "sig" }, m.sig));
+  if (m.attrs) b.append(h("div", { class: "small" }, "Attributes: ", m.attrs.map(a => `[${a}]`).join(" ")));
+  if (m.src) b.append(srcLinks([m.src]));
+  for (const [what, tid, bm] of memberLinks(m, owner)) b.append(h("div", { class: "small" }, what + " ", h("a", { class: "lnk", onclick: () => revealType(tid, { member: bm.id }) }, typeLabel(tid) + "." + shortSig(bm))));
+  if (m.obsolete) b.append(h("div", { class: "obs" }, "Obsolete: " + m.obsolete));
+  if (m.comment) b.append(h("div", { class: "cmt", title: "Comment written above the declaration in the source" }, m.comment));
+  const d = m.doc || {};
+  if (d.summary) b.append(h("div", { class: "doc", html: docHTML(d.summary) })); else b.append(h("div", { class: "nodoc" }, "No XML documentation."));
+  if (d.params) b.append(h("div", {}, h("div", { class: "lab" }, "Parameters"), kvList(d.params)));
+  if (d.typeparams) b.append(h("div", {}, h("div", { class: "lab" }, "Type parameters"), kvList(d.typeparams)));
+  if (d.returns) b.append(h("div", {}, h("div", { class: "lab" }, "Returns"), h("div", { class: "doc", html: docHTML(d.returns) })));
+  if (d.value) b.append(h("div", {}, h("div", { class: "lab" }, "Value"), h("div", { class: "doc", html: docHTML(d.value) })));
+  if (d.exceptions) { const dl = h("dl", { class: "kv" }); d.exceptions.forEach(x => dl.append(h("dt", {}, x.cref ? h("a", { "data-cref": x.cref }, x.cref.slice(2).replace(/.*\./, "")) : "?"), h("dd", { class: "doc", html: docHTML(x.text) }))); b.append(h("div", {}, h("div", { class: "lab" }, "Exceptions"), dl)); }
+  if (d.remarks) b.append(h("div", {}, h("div", { class: "lab" }, "Remarks"), h("div", { class: "doc", html: docHTML(d.remarks) })));
+  if (d.example) b.append(h("div", {}, h("div", { class: "lab" }, "Example"), h("div", { class: "doc", html: docHTML(d.example) })));
+  if (d.seealso) b.append(h("div", { class: "small", html: "See also: " + d.seealso.map(x => x.cref ? `<a data-cref="${esc(x.cref)}">${sanitize(x.text)}</a>` : sanitize(x.text)).join(", ") }));
+  if (d.extra) for (const [k, v] of Object.entries(d.extra)) b.append(h("div", {}, h("div", { class: "lab" }, k), h("div", { class: "doc", html: docHTML(v) })));
+  if (d.inherited) b.append(h("div", { class: "small" }, "Documentation inherited from ", h("a", { "data-cref": d.inherited }, d.inherited.slice(2).replace(/\(.*/, ""))));
+  const types = (m.refs || []).filter(x => x !== owner.id);
+  if (types.length) b.append(h("div", {}, h("div", { class: "lab" }, "Types in this signature"), h("div", { class: "chain" }, types.map(x => typeLi(x)))));
+  b.append(h("div", { class: "small" }, h("span", { class: "mono" }, m.id), m.pkg || owner.pkg !== S.sel && T(S.sel)?.pkg !== owner.pkg ? ` · ${m.pkg || owner.pkg}` : ""));
+  if (owner.id !== S.sel) b.append(h("div", {}, h("button", { class: "btn ghost sm", onclick: () => revealType(owner.id, { member: m.id }) }, "Open " + owner.name)));
+  el.append(b);
+}
+
+function packageOverview(pkgId) {
+  const wrap = h("div", { class: "insp" });
+  if (pkgId) {
+    const p = IX.pkgs.get(pkgId); const s = IX.stats.get(pkgId) || { types: 0, members: 0, docMembers: 0 };
+    const isProj = (p.source || "").startsWith("project:");
+    wrap.append(h("div", { class: "ihead" }, h("div", { class: "crumbs" }, h("span", { class: "swatch", style: `background:${pkgColor(pkgId)}` }), isProj ? "project" : "package", isProj ? h("span", { class: p.root ? "chip root" : "chip" }, p.root ? "in solution" : "referenced project") : p.root ? h("span", { class: "chip root" }, "requested") : h("span", { class: "chip" }, "dependency")), h("h1", {}, p.id), h("div", { class: "small" }, [p.version, p.tfm, p.authors, isProj ? p.source.slice(8) : null].filter(Boolean).join(" · "))));
+    if (p.description) wrap.append(h("div", { class: "doc" }, p.description));
+    wrap.append(h("div", { class: "small" }, `${s.types} ${isProj ? "" : "public "}types · ${s.members} members · ${s.members ? Math.round(100 * s.docMembers / s.members) : 0}% of members documented`));
+    const links = [p.projectUrl, p.repositoryUrl].filter(u => u && /^https?:/i.test(u));
+    if (links.length) wrap.append(h("div", { class: "small" }, ...links.map((u, i) => [i ? " · " : "", h("a", { class: "lnk", href: u, target: "_blank", rel: "noopener" }, u.replace(/^https?:\/\//, ""))])));
+    if (p.deps?.length) wrap.append(section("Depends on", p.deps.length, h("div", { class: "chain" }, p.deps.map(d => h("div", { class: "li" }, IX.pkgs.has(d.id) && !d.excluded ? h("a", { class: "lnk", onclick: () => showPackage(d.id) }, d.id) : h("span", { class: "ext", title: d.excluded ? "Excluded from analysis" : "Not resolved" }, d.id), h("span", { class: "p" }, (d.resolved || d.range) + (d.excluded ? " · excluded" : "")))))));
+    if (p.usedBy?.length) wrap.append(section("Used by", p.usedBy.length, h("div", { class: "chain" }, p.usedBy.map(u => h("div", { class: "li" }, h("a", { class: "lnk", onclick: () => showPackage(u) }, u))))));
+    if (p.assemblies?.length) wrap.append(section("Assemblies", p.assemblies.length, h("div", { class: "chain" }, p.assemblies.map(a => { const A = (M.assemblies || []).find(x => x.name === a); return h("div", { class: "li" }, h("span", {}, a + ".dll"), h("span", { class: "p" }, (A?.version || "") + (A && !A.hasDocs ? " · no XML docs" : ""))); }))));
+    wrap.append(h("div", { style: "display:flex;gap:8px;flex-wrap:wrap" },
+      h("button", { class: "btn", onclick: () => { const ids = M.types.filter(t => t.pkg === pkgId && !t.decl).map(t => t.id); if (ids.length > 120 && !confirmInline(ids.length)) return; checkpoint(); addAndLayout(ids.filter(x => !S.nodes.has(x))); setTimeout(fit, 450); } }, "Add its types to the canvas"),
+      h("button", { class: "btn ghost", onclick: () => { checkpoint(); for (const n of [...S.nodes.values()]) if (T(n.id)?.pkg !== pkgId) removeNode(n.id, true); drawEdges(); updateEmpty(); fit(); } }, "Keep only this package")));
+    return wrap;
+  }
+  const types = M.types.length, members = M.types.reduce((s, t) => s + t.members.length, 0);
+  wrap.append(h("div", { class: "ihead" }, h("div", { class: "crumbs" }, "model"), h("h1", { style: "font-family:var(--f-brand)" }, M.title || "Model"), h("div", { class: "small" }, `${M.packages.length} packages · ${types} types · ${members} members · ${M.framework || ""}`)));
+  wrap.append(h("div", { class: "doc" }, h("p", {}, "Click a type on the canvas or in the explorer to read its declaration, documentation, relationships and members. Hover a node for its tools: show members, add related types, focus, pin, remove. Right-click a node for more."),
+    h("p", {}, "Scroll to zoom, drag the background to pan, pinch on touch screens. Zoom out far enough and nodes switch to an overview.")));
+  const split = M.types.filter(t => t.parts);
+  const crossExt = M.types.filter(t => t.members.some(m => m.ext && T(m.ext) && T(m.ext).pkg !== t.pkg));
+  if (split.length || crossExt.length) wrap.append(section("Model spread across packages", null,
+    split.length ? h("div", { class: "small" }, `${split.length} type${split.length > 1 ? "s are" : " is"} split across packages:`) : null,
+    h("div", { class: "chain" }, split.map(t => typeLi(t.id, t.parts.length + " packages"))),
+    crossExt.length ? h("div", { class: "small", style: "margin-top:6px" }, `${crossExt.length} extension class${crossExt.length > 1 ? "es extend" : " extends"} types from other packages:`) : null,
+    h("div", { class: "chain" }, crossExt.slice(0, 30).map(t => typeLi(t.id)))));
+  if (M.warnings?.length) wrap.append(section("Analyzer warnings", M.warnings.length, h("div", { class: "warnlist" }, M.warnings.map(w => h("div", {}, w)))));
+  return wrap;
+}
+function confirmInline(n) { toast(`Adding ${n} types — this may take a moment`); return true; }
+function showPackage(id) {
+  S.sel = null; S.selMember = null;
+  for (const n of S.nodes.values()) n.el.classList.remove("sel");
+  const body = $("#rightBody"); body.innerHTML = ""; body.append(packageOverview(id));
+  if (innerWidth <= 900) $("#right").classList.add("open");
+}
+
+/* ---------------------------------- left pane ---------------------------------- */
+let leftTab = "pkgs";
+const openRows = new Set(store.get("numodel:open", []));
+function renderLeft() {
+  const body = $("#leftBody"); const st = body.scrollTop; body.innerHTML = "";
+  if (leftTab === "pkgs") body.append(packageTree());
+  else if (leftTab === "nss") body.append(namespaceTree());
+  else if (leftTab === "cov") body.append(coverage());
+  else if (leftTab === "pat") body.append(patternsPane());
+  else body.append(viewsPane());
+  body.scrollTop = st;
+}
+function treeRow(opts) {
+  const r = h("div", { class: "row " + (opts.cls || ""), style: `--d:${opts.d || 0}`, "data-id": opts.id || null, title: opts.title || null },
+    h("span", { class: "tw" }, opts.twisty == null ? "" : opts.twisty ? "▾" : "▸"),
+    ...(opts.pre || []), h("span", { class: "lbl" }, opts.label), opts.meta != null ? h("span", { class: "meta" }, opts.meta) : null,
+    opts.add ? h("button", { class: "add", title: opts.addTitle || "Add to canvas", onclick: e => { e.stopPropagation(); opts.add(); } }, "+") : null);
+  if (opts.sel) r.classList.add("sel");
+  r.addEventListener("click", opts.onclick);
+  return r;
+}
+function toggleOpen(key) { openRows.has(key) ? openRows.delete(key) : openRows.add(key); store.set("numodel:open", [...openRows].slice(-300)); renderLeft(); }
+function typeRows(types, d, frag) {
+  const tops = types.filter(t => !t.decl || !types.some(x => x.id === t.decl));
+  const kids = new Map(); for (const t of types) if (t.decl) { (kids.get(t.decl) || kids.set(t.decl, []).get(t.decl)).push(t); }
+  const rowOf = (t, dd) => {
+    frag.append(treeRow({ cls: "ty", d: dd, id: t.id, label: t.full.split(".").pop(), sel: S.sel === t.id, title: `${t.ns}.${t.full}`,
+      pre: [h("span", { class: "dot" + (explored.has(t.id) ? " seen" : ""), "data-id": t.id, title: explored.has(t.id) ? "Explored" : "Not explored yet" }), h("span", { class: "k " + kindCls(t.kind) }, KIND_LETTER[t.kind])],
+      onclick: () => revealType(t.id), add: () => { if (!S.nodes.has(t.id)) { checkpoint(); addAndLayout([t.id]); } } }));
+    for (const k of kids.get(t.id) || []) rowOf(k, dd + 1);
+  };
+  tops.sort((a, b) => a.full.localeCompare(b.full)).forEach(t => rowOf(t, d));
+}
+function commonPrefix(ids) {
+  if (ids.length < 2) return "";
+  const segs = ids.map(i => i.split("."));
+  let n = 0; while (segs.every(s => s.length > n + 1 && s[n] === segs[0][n])) n++;
+  return n ? segs[0].slice(0, n).join(".") + "." : "";
+}
+function packageTree() {
+  const frag = h("div", { class: "tree" });
+  const prefix = commonPrefix([...IX.pkgs.keys()]);
+  if (prefix) frag.append(h("div", { class: "small", style: "padding:2px 12px 6px" }, "Package names below omit ", h("code", {}, prefix)));
+  const pkgs = [...IX.pkgs.values()].sort((a, b) => (b.root - a.root) || (a.depth ?? 0) - (b.depth ?? 0) || a.id.localeCompare(b.id));
+  for (const p of pkgs) {
+    const types = M.types.filter(t => t.pkg === p.id || (t.parts || []).some(x => x.pkg === p.id));
+    const key = "p:" + p.id; const open = openRows.has(key);
+    const seen = types.filter(t => explored.has(t.id)).length;
+    frag.append(treeRow({ cls: "pkg", d: 0, label: prefix ? p.id.slice(prefix.length) : p.id, twisty: open, meta: types.length ? `${seen}/${types.length}` : "0", title: `${p.id} ${p.version || ""}${p.root ? " (requested)" : " (dependency)"}`,
+      pre: [h("span", { class: "swatch", style: `background:${pkgColor(p.id)}` })],
+      onclick: e => { if (e.target.closest(".tw") || open) toggleOpen(key); else { toggleOpen(key); } showPackage(p.id); },
+      add: types.length ? () => { checkpoint(); addAndLayout(types.filter(t => !t.decl && !S.nodes.has(t.id)).map(t => t.id)); setTimeout(fit, 450); } : null, addTitle: "Add all its types to the canvas" }));
+    if (!open) continue;
+    const byNs = new Map(); for (const t of types) (byNs.get(t.ns) || byNs.set(t.ns, []).get(t.ns)).push(t);
+    for (const [ns, ts] of [...byNs].sort((a, b) => a[0].localeCompare(b[0]))) {
+      const k2 = key + "|" + ns; const o2 = openRows.has(k2);
+      frag.append(treeRow({ cls: "ns", d: 1, label: ns || "(global)", twisty: o2, meta: ts.length, onclick: () => toggleOpen(k2), add: () => { checkpoint(); addAndLayout(ts.filter(t => !S.nodes.has(t.id)).map(t => t.id)); setTimeout(fit, 450); }, addTitle: "Add the namespace's types to the canvas" }));
+      if (o2) typeRows(ts, 2, frag);
+    }
+  }
+  return frag;
+}
+function namespaceTree() {
+  const frag = h("div", { class: "tree" });
+  frag.append(h("div", { class: "small", style: "padding:6px 12px 8px" }, "Namespaces merged across packages. A namespace with several colored marks is split over packages."));
+  for (const ns of [...IX.ns.values()].sort((a, b) => a.name.localeCompare(b.name))) {
+    const key = "n:" + ns.name; const open = openRows.has(key);
+    frag.append(treeRow({ cls: "ns", d: 0, label: ns.name || "(global)", twisty: open, meta: ns.types.length, title: "Packages: " + [...ns.pkgs].join(", "),
+      pre: [...ns.pkgs].slice(0, 5).map(p => h("span", { class: "swatch", style: `background:${pkgColor(p)}`, title: p })),
+      onclick: () => toggleOpen(key), add: () => { checkpoint(); addAndLayout(ns.types.filter(t => !S.nodes.has(t.id)).map(t => t.id)); setTimeout(fit, 450); }, addTitle: "Add the namespace's types to the canvas" }));
+    if (open) typeRows(ns.types, 1, frag);
+  }
+  return frag;
+}
+function coverage() {
+  const wrap = h("div", { class: "cov" });
+  const total = M.types.length, seen = M.types.filter(t => explored.has(t.id)).length;
+  wrap.append(h("div", {}, h("div", { style: "font-weight:600;display:flex;justify-content:space-between" }, "Explored", h("span", { class: "small" }, `${seen} of ${total} types`)), h("div", { class: "bar", style: "margin-top:5px" }, h("i", { style: `width:${total ? 100 * seen / total : 0}%` })),
+    h("div", { class: "small", style: "margin-top:6px" }, "A type counts as explored once you open it in the inspector. Progress is saved in this browser.")));
+  const next = M.types.filter(t => !explored.has(t.id) && !t.decl).sort((a, b) => ((IX.usedBy.get(b.id) || []).length + (IX.derived.get(b.id) || []).length + (IX.implementers.get(b.id) || []).length) - ((IX.usedBy.get(a.id) || []).length + (IX.derived.get(a.id) || []).length + (IX.implementers.get(a.id) || []).length));
+  if (next.length) wrap.append(h("div", {}, h("div", { class: "lab" }, "Most connected types not yet explored"), h("div", { class: "chain" }, next.slice(0, 8).map(t => typeLi(t.id)))));
+  for (const p of [...IX.pkgs.values()].sort((a, b) => (b.root - a.root) || a.id.localeCompare(b.id))) {
+    const ts = M.types.filter(t => t.pkg === p.id); if (!ts.length) continue;
+    const s = IX.stats.get(p.id); const sn = ts.filter(t => explored.has(t.id)).length;
+    const undoc = ts.flatMap(t => t.members.filter(m => !(m.doc && (m.doc.summary || m.doc.inherited))).map(m => ({ m, t })));
+    const box = h("div", { class: "covpkg" },
+      h("div", { class: "h" }, h("span", { class: "swatch", style: `background:${pkgColor(p.id)}` }), h("span", {}, p.id)),
+      h("div", { class: "n" }, h("span", {}, "explored"), h("span", {}, `${sn}/${ts.length}`)), h("div", { class: "bar" }, h("i", { style: `width:${100 * sn / ts.length}%` })),
+      h("div", { class: "n" }, h("span", {}, "members documented"), h("span", {}, `${s.docMembers}/${s.members}`)), h("div", { class: "bar" }, h("i", { class: "doc", style: `width:${s.members ? 100 * s.docMembers / s.members : 0}%` })));
+    if (undoc.length) {
+      const det = h("details", {}, h("summary", { class: "small", style: "cursor:pointer" }, `${undoc.length} undocumented member${undoc.length > 1 ? "s" : ""}`),
+        h("div", { class: "chain", style: "margin-top:4px" }, undoc.slice(0, 60).map(x => h("div", { class: "li" }, h("a", { class: "lnk", onclick: () => revealType(x.t.id, { member: x.m.id }) }, `${x.t.name}.${shortSig(x.m)}`)))));
+      box.append(det);
+    }
+    const left = ts.filter(t => !explored.has(t.id));
+    if (left.length && left.length < ts.length) box.append(h("details", {}, h("summary", { class: "small", style: "cursor:pointer" }, `${left.length} not explored yet`), h("div", { class: "chain", style: "margin-top:4px" }, left.slice(0, 80).map(t => typeLi(t.id, "")))));
+    wrap.append(box);
+  }
+  const reset = h("button", { class: "btn ghost sm", onclick: () => { if (reset.dataset.armed) { explored = new Set(); store.set(IX.storeKey + ":explored", []); renderLeft(); } else { reset.dataset.armed = "1"; reset.textContent = "Click again to reset"; } } }, "Reset exploration progress");
+  wrap.append(h("div", {}, reset));
+  return wrap;
+}
+function patternsPane() {
+  const frag = h("div", { class: "tree" });
+  const groups = new Map();
+  for (const t of M.types) for (const p of t.patterns || []) { const g = groups.get(p.name) || { family: p.family, items: [] }; g.items.push({ t, p }); groups.set(p.name, g); }
+  frag.append(h("div", { class: "small", style: "padding:6px 12px 8px" }, groups.size
+    ? "Design patterns found from the structure of the code: no AI involved. Each finding lists the facts that matched; treat them as leads, not proofs."
+    : "No design patterns were detected in this model (re-generate it with a current numodel to run the detector)."));
+  const fams = [...new Set([...groups.values()].map(g => g.family))].sort();
+  for (const fam of fams) {
+    frag.append(h("div", { class: "lab", style: "padding:8px 12px 2px" }, fam));
+    for (const [name, g] of [...groups].filter(([, g]) => g.family === fam).sort((a, b) => a[0].localeCompare(b[0]))) {
+      const key = "pat:" + name; const open = openRows.has(key);
+      const ids = [...new Set(g.items.map(x => x.t.id))];
+      frag.append(treeRow({ cls: "ns", d: 0, label: name, twisty: open, meta: ids.length, onclick: () => toggleOpen(key),
+        add: () => { checkpoint(); addAndLayout(ids.filter(x => !S.nodes.has(x))); setTimeout(fit, 450); }, addTitle: "Add every type taking part to the canvas" }));
+      if (!open) continue;
+      for (const { t, p } of g.items.sort((a, b) => a.p.role.localeCompare(b.p.role) || a.t.full.localeCompare(b.t.full)))
+        frag.append(treeRow({ cls: "ty", d: 1, id: t.id, label: t.full, meta: p.role + (p.conf === "medium" ? " ·?" : ""), title: p.why, sel: S.sel === t.id,
+          pre: [h("span", { class: "k " + kindCls(t.kind) }, KIND_LETTER[t.kind])],
+          onclick: () => revealType(t.id), add: () => { checkpoint(); addAndLayout([t.id, ...(p.with || [])].filter(x => (known(x) || IX.ext.has(x)) && !S.nodes.has(x)), t.id); setTimeout(fit, 450); }, addTitle: "Add this type and its pattern participants" }));
+    }
+  }
+  return frag;
+}
+function viewsPane() {
+  const wrap = h("div", { class: "cov" });
+  const views = store.get(IX.storeKey + ":views", []);
+  const name = h("input", { type: "text", id: "viewName", placeholder: "View name", style: "flex:1;min-width:0;padding:5px 8px;border:1px solid var(--line);border-radius:5px;background:var(--sunk)" });
+  wrap.append(h("div", { class: "small" }, "Save the current canvas — types, positions and expanded members — and come back to it later. Views are stored in this browser."),
+    h("form", { style: "display:flex;gap:6px", onsubmit: e => { e.preventDefault(); if (!S.nodes.size) return toast("The canvas is empty"); const v = { name: name.value.trim() || `View ${views.length + 1}`, at: new Date().toISOString(), nodes: snapshot(), layout: S.layout }; views.push(v); store.set(IX.storeKey + ":views", views); renderLeft(); toast("View saved"); } }, name, h("button", { class: "btn sm", type: "submit" }, "Save")));
+  if (!views.length) wrap.append(h("div", { class: "nodoc" }, "No saved views yet."));
+  views.forEach((v, i) => wrap.append(h("div", { class: "covpkg" },
+    h("div", { class: "h" }, h("span", {}, v.name)), h("div", { class: "n" }, h("span", {}, `${v.nodes.length} types`), h("span", {}, new Date(v.at).toLocaleString())),
+    h("div", { style: "display:flex;gap:6px" }, h("button", { class: "btn sm", onclick: () => { checkpoint(); setLayoutMode(v.layout || "hier", false); restore(v.nodes); setTimeout(fit, 50); } }, "Open"),
+      h("button", { class: "btn ghost sm", onclick: () => { views.splice(i, 1); store.set(IX.storeKey + ":views", views); renderLeft(); } }, "Delete")))));
+  return wrap;
+}
+
+/* ---------------------------------- search ---------------------------------- */
+let searchIdx = null;
+function buildSearch() {
+  searchIdx = [];
+  for (const t of M.types) {
+    searchIdx.push({ kind: "type", t, key: t.name.toLowerCase(), full: (t.ns + "." + t.full).toLowerCase(), caps: t.name.replace(/[^A-Z]/g, "").toLowerCase() });
+    for (const m of t.members) if (m.kind !== "ctor") searchIdx.push({ kind: "member", t, m, key: m.name.toLowerCase(), full: (t.name + "." + m.name).toLowerCase(), caps: m.name.replace(/[^A-Z]/g, "").toLowerCase() });
+  }
+}
+let resSel = 0, resList = [];
+function runSearch(q) {
+  const box = $("#results");
+  q = q.trim().toLowerCase();
+  if (!q) { box.hidden = true; return; }
+  const scored = [];
+  for (const e of searchIdx) {
+    let s = -1;
+    if (e.key === q) s = 100; else if (e.key.startsWith(q)) s = 80; else if (e.caps.startsWith(q) && q.length > 1) s = 70; else if (e.key.includes(q)) s = 50; else if (e.full.includes(q)) s = 30;
+    if (s < 0) continue;
+    if (e.kind === "type") s += 8;
+    scored.push([s - e.key.length * 0.05, e]);
+  }
+  scored.sort((a, b) => b[0] - a[0]);
+  resList = scored.slice(0, 80).map(x => x[1]); resSel = 0;
+  box.innerHTML = "";
+  if (!resList.length) box.append(h("div", { class: "res" }, h("span", {}), h("span", { class: "s" }, "No matches")));
+  resList.forEach((e, i) => {
+    const r = e.kind === "type"
+      ? h("div", { class: "res" + (i === 0 ? " on" : ""), role: "option" }, h("span", { class: "k " + kindCls(e.t.kind) }, KIND_LETTER[e.t.kind]), h("span", { class: "n" }, e.t.full), h("span", { class: "s" }, e.t.ns + " · " + e.t.pkg))
+      : h("div", { class: "res" + (i === 0 ? " on" : ""), role: "option" }, h("span", { class: "k k-ext" }, e.m.kind[0].toUpperCase()), h("span", { class: "n" }, e.t.name + "." + shortSig(e.m)), h("span", { class: "s" }, (e.m.type ? e.m.type + " · " : "") + e.t.ns + " · " + (e.m.pkg || e.t.pkg)));
+    r.addEventListener("mousedown", ev => { ev.preventDefault(); pickResult(i); });
+    box.append(r);
+  });
+  box.hidden = false;
+}
+function pickResult(i) {
+  const e = resList[i]; if (!e) return;
+  $("#results").hidden = true; $("#q").blur();
+  revealType(e.t.id, { member: e.m?.id });
+  if (e.m) { const n = S.nodes.get(e.t.id); if (n && !n.expanded) { n.expanded = true; renderNode(n); settleOverlaps(n); drawEdges(); } }
+}
+$("#q").addEventListener("input", e => runSearch(e.target.value));
+$("#q").addEventListener("focus", e => e.target.value && runSearch(e.target.value));
+$("#q").addEventListener("blur", () => setTimeout(() => $("#results").hidden = true, 120));
+$("#q").addEventListener("keydown", e => {
+  const rows = $$("#results .res");
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); resSel = Math.max(0, Math.min(rows.length - 1, resSel + (e.key === "ArrowDown" ? 1 : -1))); rows.forEach((r, i) => r.classList.toggle("on", i === resSel)); rows[resSel]?.scrollIntoView({ block: "nearest" }); }
+  else if (e.key === "Enter") { e.preventDefault(); pickResult(resSel); }
+  else if (e.key === "Escape") { $("#results").hidden = true; e.target.blur(); }
+});
+
+/* ---------------------------------- legend / toolbar ---------------------------------- */
+const EDGE_INFO = [
+  ["inh", "Inherits / extends interface", '<path d="M0 5h22" class="edge inh"/><path d="M21 1l8 4-8 4z" fill="var(--canvas)" stroke="var(--fg-2)" stroke-width="1.3"/>'],
+  ["impl", "Implements", '<path d="M0 5h22" class="edge impl"/><path d="M21 1l8 4-8 4z" fill="var(--canvas)" stroke="var(--k-interface)" stroke-width="1.3"/>'],
+  ["assoc", "Holds (property / field)", '<path d="M0 5h28" class="edge assoc"/><path d="M23 1l6 4-6 4" fill="none" stroke="var(--fg-3)" stroke-width="1.3"/>'],
+  ["dep", "Uses in methods", '<path d="M0 5h28" class="edge dep"/><path d="M23 1l6 4-6 4" fill="none" stroke="var(--fg-3)" stroke-width="1.3"/>'],
+  ["ext", "Extension methods", '<path d="M0 5h28" class="edge ext"/><path d="M23 1l6 4-6 4" fill="none" stroke="var(--k-delegate)" stroke-width="1.3"/>'],
+  ["nest", "Nested in (⊕ at the containing type)", '<path d="M0 5h22" class="edge nest"/><circle cx="25.5" cy="5" r="3.5" fill="var(--canvas)" stroke="var(--fg-3)"/><path d="M23.5 5h4M25.5 3v4" stroke="var(--fg-3)" stroke-width="1"/>'],
+];
+function renderLegend() {
+  const L = $("#legend"); L.innerHTML = "";
+  L.append(h("div", { class: "lt" }, "Relationships"));
+  for (const [k, label, svg] of EDGE_INFO) L.append(h("label", {}, h("input", { type: "checkbox", id: "edge-" + k, checked: S.edgeKinds[k], onchange: e => { S.edgeKinds[k] = e.target.checked; drawEdges(); } }), h("span", { html: `<svg viewBox="0 0 30 10">${svg}</svg>` }), label));
+}
+function setLayoutMode(mode, run = true) {
+  S.layout = mode;
+  $("#lHier").classList.toggle("on", mode === "hier"); $("#lPkg").classList.toggle("on", mode === "pkg");
+  if (run) { for (const n of S.nodes.values()) { n.pinned = false; n.el.classList.remove("pinned"); } layout(); setTimeout(fit, 420); }
+}
+$("#zIn").onclick = () => { const r = stage.getBoundingClientRect(); zoomAt(1.25, r.width / 2, r.height / 2); };
+$("#zOut").onclick = () => { const r = stage.getBoundingClientRect(); zoomAt(0.8, r.width / 2, r.height / 2); };
+$("#zFit").onclick = () => fit();
+$("#lHier").onclick = () => { checkpoint(); setLayoutMode("hier"); };
+$("#lPkg").onclick = () => { checkpoint(); setLayoutMode("pkg"); };
+$("#relayout").onclick = () => { checkpoint(); for (const n of S.nodes.values()) { n.pinned = false; n.el.classList.remove("pinned"); } layout(); setTimeout(fit, 420); };
+$("#expAll").onclick = () => {
+  checkpoint();
+  const anyCollapsed = [...S.nodes.values()].some(n => !n.expanded && T(n.id));
+  for (const n of S.nodes.values()) if (T(n.id)) { n.expanded = anyCollapsed; renderNode(n); }
+  $("#expAll").classList.toggle("on", anyCollapsed);
+  layout();
+};
+$("#crossBtn").onclick = () => { S.crossOnly = !S.crossOnly; $("#crossBtn").classList.toggle("on", S.crossOnly); drawEdges(); };
+$("#undo").onclick = () => { if (!undoStack.length) return; redoStack.push(snapshot()); restore(undoStack.pop()); };
+$("#redo").onclick = () => { if (!redoStack.length) return; undoStack.push(snapshot()); restore(redoStack.pop()); };
+$("#clear").onclick = () => { if (!S.nodes.size) return; checkpoint(); for (const k of [...S.nodes.keys()]) removeNode(k, true); drawEdges(); updateEmpty(); toast("Canvas cleared — Undo brings it back"); };
+$("#mermaid").onclick = () => {
+  const id = x => x.replace(/^T:/, "").replace(/[^A-Za-z0-9_]/g, "_");
+  const lines = ["classDiagram"];
+  for (const n of S.nodes.values()) {
+    const t = T(n.id); const label = (t ? t.full : typeLabel(n.id)).replace(/</g, "~").replace(/>/g, "~").replace(/, /g, ",");
+    lines.push(`  class ${id(n.id)}["${label.replace(/"/g, "'")}"] {`);
+    if (t?.kind === "interface") lines.push("    <<interface>>"); else if (t && t.kind !== "class") lines.push(`    <<${t.kind}>>`);
+    if (t && n.expanded) for (const m of t.members.slice(0, 40)) lines.push(`    ${VIS[m.vis] || "+"}${shortSig(m).replace(/[<>]/g, "~")}${m.type && m.kind !== "ctor" ? " " + m.type.replace(/[<>]/g, "~") : ""}`);
+    lines.push("  }");
+  }
+  const arrow = { inh: "<|--", impl: "<|..", assoc: "<--", dep: "<..", ext: "<..", nest: "--" };
+  for (const e of curEdges) if (S.edgeKinds[e.k]) lines.push(`  ${id(e.b)} ${arrow[e.k]} ${id(e.a)}${e.label ? " : " + e.label.replace(/[<>:]/g, "") : ""}`);
+  const text = lines.join("\n");
+  const done = () => toast("Mermaid class diagram copied");
+  try { navigator.clipboard.writeText(text).then(done, () => fallbackCopy(text)); } catch { fallbackCopy(text); }
+};
+function fallbackCopy(text) {
+  const ta = h("textarea", { style: "position:fixed;left:-9999px" }); ta.value = text; document.body.append(ta); ta.select();
+  try { document.execCommand("copy"); toast("Mermaid class diagram copied"); } catch { toast("Copy failed"); }
+  ta.remove();
+}
+$$(".tab").forEach(b => b.onclick = () => { leftTab = b.dataset.tab; $$(".tab").forEach(x => x.classList.toggle("on", x === b)); renderLeft(); });
+$("#tLeft").onclick = () => { $("#left").classList.toggle("open"); $("#right").classList.remove("open"); };
+$("#tRight").onclick = () => { $("#right").classList.toggle("open"); $("#left").classList.remove("open"); };
+addEventListener("keydown", e => {
+  if (e.target.closest("input,textarea")) return;
+  if (e.key === "/") { e.preventDefault(); $("#q").focus(); }
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); (e.shiftKey ? $("#redo") : $("#undo")).click(); }
+  else if (e.key === "f" || e.key === "F") fit();
+  else if (e.key === "l" || e.key === "L") $("#relayout").click();
+  else if (e.key === "+" || e.key === "=") $("#zIn").click();
+  else if (e.key === "-") $("#zOut").click();
+  else if ((e.key === "Delete" || e.key === "Backspace") && S.sel && S.nodes.has(S.sel)) { checkpoint(); removeNode(S.sel); }
+  else if (e.key === "Escape") { closeMenu(); dimOthers(null); }
+});
+
+/* resizable panes */
+(function resizers() {
+  const main = $("#main");
+  const mk = (side) => {
+    const rz = h("div", { class: "rz" }); const pane = $("#" + side); pane.style.position = "relative";
+    rz.style[side === "left" ? "right" : "left"] = "-3px"; pane.append(rz);
+    rz.addEventListener("pointerdown", e => {
+      e.preventDefault(); const x0 = e.clientX, w0 = pane.offsetWidth;
+      const mv = ev => { const w = Math.max(200, Math.min(720, w0 + (side === "left" ? ev.clientX - x0 : x0 - ev.clientX))); main.style.setProperty("--" + side, w + "px"); };
+      const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); };
+      addEventListener("pointermove", mv); addEventListener("pointerup", up);
+    });
+  };
+  if (innerWidth > 900) { mk("left"); mk("right"); }
+})();
+
+/* ---------------------------------- loading ---------------------------------- */
+function updateEmpty() {
+  const em = $("#empty");
+  if (!M) {
+    em.hidden = false;
+    em.innerHTML = "";
+    const drop = h("div", { class: "drop" }, h("h2", {}, "Open a NuModel file"), h("p", {}, "Generate one with ", h("code", {}, "numodel analyze <package> -o model.json"), ", then drop it here."), h("button", { class: "btn", onclick: () => $("#file").click() }, "Choose model .json"));
+    em.append(h("div", {}, drop));
+    drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
+    drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+    drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("over"); const f = e.dataTransfer.files[0]; if (f) readFile(f); });
+    return;
+  }
+  em.hidden = S.nodes.size > 0;
+  if (!S.nodes.size) { em.innerHTML = ""; em.append(h("div", {}, h("h2", {}, "The canvas is empty"), h("p", {}, "Pick a type in the explorer, search with “/”, or add a whole package with its + button."))); }
+}
+function readFile(f) {
+  const r = new FileReader();
+  r.onload = () => { try { start(JSON.parse(r.result)); } catch (err) { toast("That file is not a NuModel JSON model: " + err.message); } };
+  r.readAsText(f);
+}
+$("#openBtn").onclick = () => $("#file").click();
+$("#file").onchange = e => { const f = e.target.files[0]; if (f) readFile(f); e.target.value = ""; };
+stage.addEventListener("dragover", e => e.preventDefault());
+stage.addEventListener("drop", e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) readFile(f); });
+
+/** pick a sensible first view: the most connected types of the requested packages */
+function initialView() {
+  const rootPkgs = new Set(M.packages.filter(p => p.root).map(p => p.id));
+  const score = t => ((IX.derived.get(t.id) || []).length * 3 + (IX.implementers.get(t.id) || []).length * 3 + (IX.usedBy.get(t.id) || []).length + (IX.extOf.get(t.id) || []).length * 0.5 + Math.min(t.members.length, 20) * 0.15)
+    * (t.obsolete ? 0.05 : 1) * (t.doc ? 1 : 0.6) * ((t.mods || []).includes("static") ? 0.4 : 1);
+  const pool = M.types.filter(t => !t.decl && !t.obsolete && (rootPkgs.size === 0 || rootPkgs.has(t.pkg)));
+  const all = M.types.filter(t => !t.decl);
+  const ranked = [...pool].sort((a, b) => score(b) - score(a));
+  const hub = ranked[0] || all[0];
+  if (!hub) return;
+  // hub + its strongest relations, plus a couple of hubs from dependency packages
+  const R = relations(hub.id);
+  const ids = new Set([hub.id, ...R.chain.filter(known), ...R.ifaces.filter(known), ...R.derived, ...R.implementers, ...R.uses.filter(known)].slice(0, 9));
+  for (const t of ranked.slice(1)) { if (ids.size >= 8) break; ids.add(t.id); }
+  for (const id of ids) addNode(id, { silent: true });
+  const n = S.nodes.get(hub.id); n.expanded = true; renderNode(n);
+  updateEmpty(); layout(false); fit(); select(hub.id, null, true);
+}
+function start(model) {
+  for (const k of [...S.nodes.keys()]) removeNode(k, true);
+  undoStack.length = 0; redoStack.length = 0; navBack.length = 0; navFwd.length = 0; S.sel = null;
+  indexModel(model); loadExplored(); buildSearch();
+  document.title = (M.title ? M.title + " · " : "") + "NuModel Explorer";
+  $("#title").textContent = `${M.title || ""} — ${M.packages.length} packages, ${M.types.length} types · ${M.framework || ""}`;
+  renderLegend(); setLayoutMode("hier", false);
+  const rootPkgs = M.packages.filter(p => p.root); rootPkgs.forEach(p => openRows.add("p:" + p.id));
+  renderLeft();
+  initialView();
+  if (!S.sel) renderInspector();
+  drawEdges();
+}
+
+(function boot() {
+  applyView(); renderLegend();
+  const el = document.getElementById("model-data");
+  const txt = el && el.textContent.trim();
+  if (txt) { try { start(JSON.parse(txt)); return; } catch (e) { console.error(e); toast("Embedded model could not be read: " + e.message); } }
+  updateEmpty();
+  $("#rightBody").append(h("div", { class: "insp" }, h("div", { class: "doc" }, h("p", {}, "No model loaded."))));
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,45 @@
+# Build output
+bin/
+obj/
+artifacts/
+nupkg/
+*.nupkg
+*.snupkg
+
+# Test, coverage and diagnostics output
+TestResults/
+coverage*/
+*.coverage
+*.coveragexml
+*.binlog
+*.dmp
+
+# IDEs and editors
+.vs/
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+*.user
+*.suo
+*.userprefs
+*.rsuser
+*.swp
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Models generated at the repository root by running NuModel (numodel.html is the default output).
+# Curated examples live in samples/ and are versioned.
+/*.html
+/*.model.json
+/model.json
+
+# Personal agent settings (AGENTS.md is the shared file)
+CLAUDE.local.md
+.claude/settings.local.json

@@ -1,0 +1,11 @@
+# Normalize line endings in the repository; check out with the platform's native endings.
+* text=auto
+
+*.cs      text diff=csharp
+*.csproj  text
+*.md      text diff=markdown
+*.html    text
+*.json    text
+
+# Generated sample model: don't show it in diffs
+samples/** linguist-generated=true -diff
